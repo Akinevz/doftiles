@@ -1,0 +1,150 @@
+# ~/.bashrcx — extensions sourced by ~/.bashrc (see Makefile "bash" rule).
+# Portable across WSL host, devcontainers, and bare arch.
+# Stowed from arch-dots/shell/.bashrcx.
+
+# Guard against double-sourcing.
+[ -n "${_DOTS_BASHRCX_LOADED:-}" ] && return 0
+_DOTS_BASHRCX_LOADED=1
+
+# ─── interactive-only niceties ────────────────────────────────────────────────
+case $- in
+    *i*)
+        # History.
+        export HISTCONTROL=ignoreboth:erasedups
+        export HISTSIZE=9999
+        export HISTFILESIZE=9999
+        shopt -s histappend checkwinsize cdspell dirspell
+
+        # Prompt (minimal; p10k is zsh-only).
+        if [ -x /usr/bin/dircolors ]; then
+            eval "$(dircolors -b)"
+        fi
+
+        # Git prompt helper (__git_ps1) from git's bash-completion contrib.
+        # Try common locations across distros before falling back to a no-op.
+        if ! type __git_ps1 >/dev/null 2>&1; then
+            for _f in \
+                /usr/lib/git-core/git-sh-prompt \
+                /usr/share/git/completion/git-prompt.sh \
+                /usr/share/git-core/git-prompt.sh \
+                /usr/share/bash-completion/completions/git-prompt
+            do
+                [ -r "$_f" ] && source "$_f" && break
+            done
+        fi
+        # If git's bash-completion helper never loaded, fall back to a bare,
+        # non-coloured prompt and skip the fancy two-line setup entirely.
+        if ! type __git_ps1 >/dev/null 2>&1; then
+            PS1='\w::\u> '
+        else
+        # Modern two-line prompt: status line above, input below.
+        #   line 1: user@host  ~/path   branch   ⟨rc⟩  (rc only when non-zero)
+        #   line 2: >
+        #
+        # Built via PROMPT_COMMAND so all colour escapes live in the literal
+        # PS1 string (where bash actually interprets them).  Output from
+        # $() substitutions is NOT re-scanned for \[ \] \033 escapes, so we
+        # interpolate dynamic values as plain text instead.
+        __ps1_build() {
+            local rc=$? pwd_display b colour git_info exit_info
+            pwd_display="${PWD/#$HOME/~}"
+
+            git_info=""
+            b="$(__git_ps1 '%s')"
+            if [ -n "$b" ]; then
+                if git diff --quiet --cached 2>/dev/null && git diff --quiet 2>/dev/null; then
+                    colour='\[\033[01;32m\]'   # green = clean
+                else
+                    colour='\[\033[01;33m\]'   # yellow = dirty
+                fi
+                git_info=" ${colour}(git branch ${b})\[\033[00m\]"
+            fi
+
+            exit_info=""
+            [ "$rc" -ne 0 ] && exit_info=" \[\033[01;31m\]⟨${rc}⟩\[\033[00m\]"
+
+            PS1='\n\[\033[01;32m\]\u\[\033[00m\] @ \[\033[01;32m\]\h\[\033[00m\] ::'"${git_info}${exit_info}"' \[\033[01;36m\]'"${pwd_display}"'\[\033[00m\]\n\[\033[01;35m\]>\[\033[00m\] '
+        }
+        PROMPT_COMMAND=__ps1_build
+
+        # Keep the terminal (WM) title in sync with the running program,
+        # so window lists show 'nvim' / 'vi' instead of the terminal class.
+        # The DEBUG trap fires for shell-internal work too (the
+        # PROMPT_COMMAND function itself), so skip __-prefixed helpers and
+        # restore the idle title when the prompt returns.
+        __title_set() {
+            printf '\033]0;%s\007' "$1"
+        }
+        __title_running() {
+            case ${BASH_COMMAND%% *} in
+                __*) return ;;
+                *=*) return ;;   # assignments, incl. PROMPT_COMMAND itself
+            esac
+            __title_set "${BASH_COMMAND}"
+        }
+        __title_idle() {
+            __title_set "bash ${PWD/#$HOME/~}"
+        }
+        trap __title_running DEBUG
+        PROMPT_COMMAND="__ps1_build; __title_idle"
+        fi
+
+        # Color aliases (harmless if .aliases already set them).
+        alias ls='ls --color=auto'
+        alias grep='grep --color=auto'
+
+        # Editor.
+        if command -v code >/dev/null 2>&1; then
+            export EDITOR=code
+        elif command -v nvim >/dev/null 2>&1; then
+            export EDITOR=nvim
+        elif command -v vim >/dev/null 2>&1; then
+            export EDITOR=vim
+        fi
+        ;;
+esac
+
+# ─── ssh-agent (WSL host only) ───────────────────────────────────────────────
+# Start or reuse an ssh-agent on the WSL host.  Inside the devcontainer the
+# agent socket is bind-mounted from the host and SSH_AUTH_SOCK is set via
+# remoteEnv, so we must NOT clobber it here.
+# ─── ssh-agent (use systemd socket, don't launch our own) ────────────────────
+# systemd's ssh-agent.socket listens on a fixed path; just export it and add keys.
+# NOTE: commented out until fully configured in stow
+#if [ -x "$HOME/.local/bin/check-wsl" ] && "$HOME/.local/bin/check-wsl"; then
+#    export SSH_AUTH_SOCK="$XDG_RUNTIME_DIR/openssh_agent"
+#    # Add default keys if the agent is running but empty.
+#    if [ -S "$SSH_AUTH_SOCK" ] && ! ssh-add -l >/dev/null 2>&1; then
+#        for _key in "$HOME"/.ssh/id_ed25519 "$HOME"/.ssh/id_rsa; do
+#            [ -f "$_key" ] && ssh-add "$_key" 2>/dev/null
+#        done
+#        unset _key
+#    fi
+#fi
+
+# ─── shared extensions (get/got, git identity, secrets) ──────────────────────
+# Sourced by zsh too (via ~/.zshrc) — keep /home/kine/dots/shell/.shellx.rc
+# POSIX-portable, no bashisms.
+[ -f "$HOME/.shellx.rc" ] && source "$HOME/.shellx.rc"
+
+# ─── MOTD display ───────────────────────────────────────────────────────────
+# Show MOTD on first shell after boot, or when mail exists.
+# Uses a marker file in /tmp to track if we've already shown MOTD this session.
+_show_motd() {
+    local _motd_marker="/tmp/.motd_shown_${PPID}"
+    local _mail_spool="/var/mail/${USER:-root}"
+
+    # Check if we should show MOTD:
+    # 1. Marker doesn't exist (first shell), OR
+    # 2. Mail file exists and is newer than marker (new mail)
+    if [ ! -f "$_motd_marker" ] || { [ -f "$_mail_spool" ] && [ "$_mail_spool" -nt "$_motd_marker" ]; }; then
+        cat /etc/motd 2>/dev/null || true
+        touch "$_motd_marker"
+    fi
+}
+# Only show MOTD in interactive shells
+case $- in *i*) _show_motd ;; esac
+
+# get() and the shared extensions (git identity, secrets, color aliases,
+# editor selection) live in ~/.shellx.rc — sourced above by both
+# ~/.bashrcx and ~/.zshrc.

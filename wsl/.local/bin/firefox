@@ -1,0 +1,39 @@
+#!/bin/bash
+# firefox — the WSL-conditional browser launcher (dots/wsl metapackage).
+#
+# Decides AT INVOCATION, never at stow time: if the Windows Firefox
+# .exe is reachable through the WSL interop mount, launch it there;
+# otherwise exec the native Linux firefox, skipping THIS wrapper while
+# resolving PATH so the fallback cannot loop back into itself. On a
+# machine with NEITHER, exit loudly. The unqualified BROWSER=firefox
+# in exports keeps resolving here either way; the old stow-time
+# prune/relink hook (deploy-menu) is gone — no post-stow machinery
+# needed on any host.
+set -u
+
+SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
+
+# Candidates in order: explicit override, the classic install dirs
+# (both Program Files variants), the Microsoft Store app-execution
+# alias (WindowsApps stub). The alias works through the interop mount
+# even though the real binary lives under WindowsApps\...\<package>\.
+# The array form preserves the SPACES in "Program Files" — the old
+# unquoted word-split loop broke the classic-dir candidate on every
+# machine whose Firefox lives there.
+candidates=(
+    "${FIREFOX_WINDOWS_EXE:-}"
+    "/mnt/c/Program Files/Mozilla Firefox/firefox.exe"
+    "/mnt/c/Program Files (x86)/Mozilla Firefox/firefox.exe"
+    /mnt/c/Users/*/AppData/Local/Microsoft/WindowsApps/firefox.exe
+)
+for exe in "${candidates[@]}"; do
+    [ -n "$exe" ] && [ -x "$exe" ] && exec "$exe" "$@"
+done
+
+for cand in $(which -a firefox 2>/dev/null); do
+    [ "$(readlink -f "$cand" 2>/dev/null)" = "$SELF" ] && continue
+    exec "$cand" "$@"
+done
+
+echo "firefox: no Windows Firefox ($FFEXE) and no native firefox on PATH" >&2
+exit 127

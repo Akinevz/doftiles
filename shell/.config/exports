@@ -1,0 +1,46 @@
+export XDG_CONFIG_HOME=~/.config
+export MOZ_WEBRENDER=1
+export MOZ_X11_EGL=1
+
+
+export LOCAL_BIN=~/.local/bin
+
+# IDE viewing shortcuts 
+export GIT_EDITOR="code --new-window"
+export EDITOR="vim"
+export VIEW="code"
+# VISUAL beats EDITOR for bash's C-x C-e (edit-and-execute-command): the
+# Windows `code` wrapper detaches, so readline would read back an empty
+# buffer instantly. Keep it a blocking terminal editor.
+export VISUAL="code"
+
+export BUNPATH="${HOME}/.bun/bin"
+export PATH="$LOCAL_BIN:$BUNPATH:$PATH"
+
+# Terminal preference for mail notifications
+export TERMINAL="alacritty"
+export TERMINAL_launch="herbctl terminal -d ."
+
+# Opt-in env fragments: stow packages may ship ~/.config/exports.d/*.sh
+# (the wsl metapackage ships the WSL block). The generic shell knows
+# nothing about WSL — a machine opts in by stowing the wsl package;
+# no fragment, no WSL env.
+for _exports_fragment in "$HOME"/.config/exports.d/*.sh; do
+    [ -f "$_exports_fragment" ] && . "$_exports_fragment"
+done
+unset _exports_fragment
+
+# Package-level env files: a stow package may ship its env as
+# ~/.local/share/exports.d/<package>.env (dotenv-style KEY=value lines —
+# dots/job-search-mcp is the first). The env lives at this offset, not at
+# the package root, so stow never drops a bare .env into $HOME; the
+# loader exports every non-comment line of each fragment in the current
+# shell. Values must stay single-line; quote nothing (dotenv semantics).
+for _pkg_env in "$HOME"/.local/share/exports.d/*.env; do
+    [ -f "$_pkg_env" ] || continue
+    while IFS= read -r _env_line || [ -n "$_env_line" ]; do
+        case $_env_line in ''|\#*) continue ;; esac
+        case $_env_line in *=*) export "${_env_line%%=*}=${_env_line#*=}" ;; esac
+    done < "$_pkg_env"
+done
+unset _pkg_env _env_line

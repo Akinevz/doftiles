@@ -1,0 +1,20 @@
+#!/bin/bash
+
+# Print text in green
+GREEN='\033[32m'
+NC='\033[0m'
+
+if [ -t 0 ]; then
+    # No pipe – require arguments
+    if [[ $# -eq 0 ]]; then
+        echo "Usage: $0 <text>"
+        exit 1
+    fi
+    echo -e "${GREEN}$@${NC}"
+    exit 1
+fi
+
+# Piped input – colour each line
+while IFS= read -r line || [[ -n "$line" ]]; do
+    echo -e "${GREEN}${line}${NC}"
+done

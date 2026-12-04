@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# hc_reset-workspaces — reset the tag layout to a clean two-tag state.
+#
+#   1. every EMPTY tag except the current one is removed (an empty
+#      "default" is removed too — it gets re-created by the rename);
+#   2. an "archive" tag is created (kept when it already exists);
+#   3. every remaining non-empty tag except the current one is merged
+#      into archive — EXCEPT "default", which is never merged away;
+#   4. the current tag is renamed to "default" — possible whenever no
+#      non-empty default survived step 3; otherwise the current tag
+#      keeps its name and a note is printed.
+#
+# The view and focus stay on the current tag (renaming preserves it),
+# so this is safe to run mid-session. Tag enumeration goes through
+# herbstutil (attr tags.by-name. parsed to JSON) — no object_tree/dump
+# text scraping.
+#
+# Edge cases:
+#   - current tag already named "default": the rename is skipped;
+#   - current tag IS "archive": every other non-empty tag merges into
+#     it and it then becomes "default" (the archive folds into the
+#     default workspace — everything ends up on one tag).
+
+set -euo pipefail
+
+DISPLAY=${DISPLAY:-localhost:0.0}
+export DISPLAY
+unset WAYLAND_DISPLAY
+
+herb() {
+    herbstclient "$@"
+}
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+hc_reset-workspaces — reset the tag layout to a clean two-tag state
+(archive + default; exact steps in the header below).
+
+Usage: hc_reset-workspaces
+
+Options:
+  -h, --help  show this help and exit
+
+Tag-level operation — no window targeting. Requires herbstutil and jq.
+EOF
+        exit 0
+        ;;
+esac
+
+command -v herbstutil >/dev/null 2>&1 || {
+    echo "hc_reset-workspaces: herbstutil is not installed" >&2
+    exit 1
+}
+command -v jq >/dev/null 2>&1 || {
+    echo "hc_reset-workspaces: jq is not installed" >&2
+    exit 1
+}
+
+ARCHIVE=archive
+DEFAULT=default
+
+current=$(herb attr tags.focus.name)
+
+# --- enumerate the tags (herbstutil parse of attr tags.by-name.) --------
+# children come through with a trailing dot from the attr tree — strip it.
+mapfile -t tags < <(herb attr tags.by-name. | herbstutil | jq -r '.children[]' | sed 's/\.$//')
+
+removed=0
+merged=0
+
+# --- 1. remove every empty tag except the current one --------------------
+for tag in "${tags[@]}"; do
+    [ "$tag" = "$current" ] && continue
+    [ "$tag" = "$ARCHIVE" ] && continue
+    count=$(herb attr "tags.by-name.$tag.client_count" 2>/dev/null || echo 0)
+    if [ "$count" = "0" ]; then
+        herb merge_tag "$tag" && removed=$((removed + 1))
+    fi
+done
+
+# --- 2. create the archive tag (kept when it already exists) -------------
+if ! herb attr "tags.by-name.$ARCHIVE.name" >/dev/null 2>&1; then
+    herb add "$ARCHIVE"
+fi
+
+# --- 3. merge every non-empty tag (except current/archive) into archive --
+# "default" is NEVER merged away — it is the home workspace.
+for tag in "${tags[@]}"; do
+    [ "$tag" = "$current" ] && continue
+    [ "$tag" = "$ARCHIVE" ] && continue
+    [ "$tag" = "$DEFAULT" ] && continue
+    # skip tags already removed in step 1
+    herb attr "tags.by-name.$tag.client_count" >/dev/null 2>&1 || continue
+    herb merge_tag "$tag" "$ARCHIVE" && merged=$((merged + 1))
+done
+
+# --- 4. rename the current tag to default --------------------------------
+# Possible whenever no non-empty default survived step 3 (an empty
+# default was removed in step 1); otherwise keep the current name.
+if [ "$current" = "$DEFAULT" ]; then
+    : # already named default
+elif herb attr "tags.by-name.$DEFAULT.name" >/dev/null 2>&1; then
+    echo "hc_reset-workspaces: a non-empty '$DEFAULT' tag survives;" \
+        "current tag '$current' keeps its name"
+else
+    herb rename "$current" "$DEFAULT"
+fi
+
+# --- 5. order: archive first (index 0), default second (index 1) ---------
+# The tag index attribute is writable (set_attr swaps positions); no
+# view/focus dance needed.
+if herb attr "tags.by-name.$ARCHIVE.index" >/dev/null 2>&1; then
+    if [ "$(herb attr "tags.by-name.$ARCHIVE.index")" != "0" ]; then
+        herb set_attr "tags.by-name.$ARCHIVE.index" 0
+    fi
+    if herb attr "tags.by-name.$DEFAULT.name" >/dev/null 2>&1; then
+        if [ "$(herb attr "tags.by-name.$DEFAULT.index")" != "1" ]; then
+            herb set_attr "tags.by-name.$DEFAULT.index" 1
+        fi
+    fi
+fi
+
+remaining=$(herb attr tags.by-name. | herbstutil | jq -r '.children[]' | sed 's/\.$//' | tr '\n' ' ')
+echo "hc_reset-workspaces: removed $removed empty tag(s), merged $merged into $ARCHIVE;" \
+    "remaining tags: $remaining"

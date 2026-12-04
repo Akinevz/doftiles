@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# hc_maximize — toggle a client between its frame and a dedicated
+# "maximized" tag. Fully reversible.
+#
+# Usage: hc_maximize [-c|-f] [<wid>]
+#   no argument -> the focused window; -c -> the selected client of
+#   the current tiling frame; -f -> the focused float; an explicit
+#   winid argument wins over -c/-f.
+#
+# If the window is on a "<...>-max" tag, delegate to hc_unmaximize
+# (restore to the recorded original tag/frame/index).
+# Otherwise record the window's current tag, frame index, and client
+# index within that frame in hlwm environment variables (setenv) keyed
+# by the window id, then move it to tag "<orig>-max" (created if
+# missing), which holds exactly this window in a single frame with the
+# max algorithm.
+# A detached hc_maximize-daemon is spawned for the max tag; it merges
+# the tag away once it becomes empty (e.g. the window is closed while
+# maximized — a path hc_unmaximize never sees).
+
+set -euo pipefail
+
+DISPLAY=${DISPLAY:-localhost:0.0}
+export DISPLAY
+unset WAYLAND_DISPLAY
+
+herb() {
+    herbstclient "$@"
+}
+
+usage() {
+    cat <<'EOF'
+hc_maximize — toggle a client between its frame and a dedicated
+"<orig>-max" maximized tag (fully reversible; semantics in the header
+below).
+
+Usage: hc_maximize [-c|-f] [<wid>]
+
+Options:
+  -c          target the selected client of the current tiling frame
+  -f          target the focused floating window
+  -h, --help  show this help and exit
+
+With no arguments the focused window is used; an explicit winid wins.
+EOF
+}
+
+# --- target resolution ----------------------------------------------------
+# No argument -> the focused client; -c -> the selected client of the
+# current tiling frame; -f -> the focused float (only while the floating
+# layer is focused). -c and -f are mutually exclusive; an explicit wid
+# argument wins over both.
+wid=""
+cf=""
+while [ $# -gt 0 ]; do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        -c|-f)
+            [ -z "$cf" ] || { echo "hc_maximize: -c and -f are mutually exclusive" >&2; exit 1; }
+            cf=$1
+            ;;
+        -*) echo "hc_maximize: unknown option '$1'" >&2; exit 1 ;;
+        *) wid=$1 ;;
+    esac
+    shift
+done
+
+if [ -z "$wid" ] && [ -n "$cf" ]; then
+    if [ "$cf" = -c ]; then
+        cc=$(herb attr tags.focus.tiling.focused_frame.client_count 2>/dev/null || echo 0)
+        wid=""
+        case $cc in
+            [1-9]|[1-9][0-9]*)
+                sel=$(herb attr tags.focus.tiling.focused_frame.selection 2>/dev/null || true)
+                wid=$(herb attr "tags.focus.tiling.focused_frame.client_${sel}.winid" 2>/dev/null || true)
+                ;;
+        esac
+        [ -n "$wid" ] || { echo "hc_maximize: no client in the current tiling frame" >&2; exit 1; }
+    else
+        ff=$(herb attr tags.focus.floating_focused 2>/dev/null || echo false)
+        wid=$(herb attr clients.focus.winid 2>/dev/null || true)
+        if [ "$ff" != "true" ] || [ -z "$wid" ]; then
+            echo "hc_maximize: no focused floating window" >&2
+            exit 1
+        fi
+    fi
+elif [ -z "$wid" ]; then
+    wid=$(herb attr clients.focus.winid 2>/dev/null || true)
+fi
+[ -n "$wid" ] || { echo "hc_maximize: no focused window" >&2; exit 1; }
+WID=$wid
+
+# --- toggle state check ------------------------------------------------
+# ON  = the window currently lives on a "<...>-max" tag -> un-maximize.
+# OFF = otherwise -> maximize.
+# The check is the tag name itself; the saved restore state (env vars)
+# is validated in hc_unmaximize, which falls back to sane defaults when
+# the state is missing (e.g. after a WM restart).
+cur_tag=$(herb attr "clients.${WID}.tag" 2>/dev/null) || cur_tag=""
+case "$cur_tag" in
+    *-max)
+        exec "$HOME/.local/bin/hc_unmaximize" "$WID"
+        ;;
+esac
+
+max_tag="${cur_tag}-max"
+
+trap 'herb unlock' EXIT
+
+# Record where the window lives now (frame index + client index within
+# that frame) in hlwm env vars keyed by wid, so un-maximize can restore
+# it even after the window leaves.
+frame=$(herb attr "clients.${WID}.parent_frame.index" 2>/dev/null) || frame=""
+win=0
+if [ -n "$frame" ] && [ "$frame" != "-1" ]; then
+    i=0
+    for w in $(herb list_clients --frame="$frame" 2>/dev/null); do
+        [ "$w" = "$WID" ] && win=$i && break
+        i=$(( i + 1 ))
+    done
+fi
+herb setenv "PF_MAX_FRAME_${WID}" "$frame"
+herb setenv "PF_MAX_WIN_${WID}" "$win"
+
+herb lock
+# ONE atomic chain: the whole maximize rides a single herbstclient
+# round trip. The former step-by-step calls each triggered a WM layout
+# apply (hlwm's lock gates OTHER clients, not its own applies), and the
+# window landed on the max tag STILL FLOATING (floating false was the
+# last command) — the compositor painted the old floating geometry
+# over a default vertical layout before the final snap-to-full-frame:
+# the visible jitter. In the chain the un-float happens BEFORE the
+# move, so the window's first paint on the max tag is already tiled,
+# and the intermediate states coalesce in one X flush (same
+# flash-free doctrine as zoom branch (a)'s geometry pre-set).
+# Place the max tag at the base tag's index so index-based ordering
+# (tag_status order, use_index, the bar's prev/next scroll) treats the
+# max tag as occupying the base's slot; the base shifts one to the
+# right and stays reachable by scrolling (ewmh_labels shows it beside
+# the max label only while it is focused).
+base_idx=$(herb attr "tags.by-name.${cur_tag}.index" 2>/dev/null || echo "")
+herb chain "." \
+    try add "$max_tag" "." \
+    try move_tag "$max_tag" "$base_idx" "." \
+    set_attr "clients.$WID.minimized" false "." \
+    set_attr "clients.$WID.floating" false "." \
+    move "$max_tag" "." \
+    use "$max_tag" "." \
+    set_layout max "." \
+    jumpto "$WID" "." \
+    raise "$WID" || true
+
+herb unlock
+trap - EXIT
+
+# Start (or reuse) the per-tag janitor, fully detached: all stdio
+# redirected so the caller (hc_menu, keybindings) never waits on it.
+"$HOME/.local/bin/hc_maximize-daemon" "$max_tag" </dev/null >/dev/null 2>&1 &
+disown

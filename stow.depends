@@ -1,0 +1,26 @@
+# clipboard: wsl interop clipboard tools (to-clipboard / clipboard-in)
+blitch
+clipboard
+compton
+depends
+dunst
+get
+herbctl
+herbstluftwm
+herbstutil
+on-deploy
+himalaya
+oama
+mutt
+opencode
+polybar
+polyframes
+poolside
+shell
+wsl
+get
+polytags
+filemanager-sff
+desktop-environment
+polkit
+system-theme

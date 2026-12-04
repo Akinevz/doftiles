@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# job-search-mcp is vendored as a submodule at
+# dots/job-search-mcp/.local/share/job-search-mcp (the blitch / on-deploy
+# layout: package roots carry only dot-dirs, so stow never links repo
+# files into $HOME). dotenv reads .env from the repo root, so run from
+# there.
+repo_dir="${JOB_SEARCH_MCP_DIR:-$HOME/dots/job-search-mcp/.local/share/job-search-mcp}"
+
+# The key lives at the exports.d offset
+# (dots/job-search-mcp/.local/share/exports.d/job-search-mcp.env) and is
+# sourced into the environment by ~/.config/exports. This fallback covers
+# sessions that never sourced it (e.g. a display-manager-spawned shell).
+if [ -z "${SERPER_API_KEY:-}" ]; then
+    SERPER_API_KEY="$(sed -n 's/^SERPER_API_KEY=//p' \
+        "$HOME/.local/share/exports.d/job-search-mcp.env" 2>/dev/null | head -1 || true)"
+    export SERPER_API_KEY
+fi
+
+cd "$repo_dir"
+exec node "$repo_dir/dist/index.js"

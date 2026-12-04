@@ -2,9 +2,11 @@
     ### Display ###
 
     # Which monitor should the notifications be displayed on.
-    monitor = DisplayPort-1
+    # 0 means current monitor (follows mouse pointer if follow=mouse)
 
-    # Display notification on focused monitor.  Possible modes are:
+    monitor = 0
+
+    # Display notification on focused monitor. Possible modes are:
     #   mouse: follow mouse pointer
     #   keyboard: follow window with keyboard focus
     #   none: don't follow anything
@@ -15,21 +17,15 @@
     #
     # If this option is set to mouse or keyboard, the monitor option
     # will be ignored.
-    follow = none
+    follow = mouse
 
     # The geometry of the window:
-    #   [{width}]x{height}[+/-{x}+/-{y}]
-    # The geometry of the message window.
-    # The height is measured in number of notifications everything else
-    # in pixels.  If the width is omitted but the height is given
-    # ("-geometry x2"), the message window expands over the whole screen
-    # (dmenu-like).  If width is 0, the window expands to the longest
-    # message displayed.  A positive x is measured from the left, a
-    # negative from the right side of the screen.  Y is measured from
-    # the top and down respectively.
-    # The width can be negative.  In this case the actual width is the
-    # screen width minus the width defined in within the geometry option.
-    geometry = "630x7-7-30"
+    # Positioned bottom-right, above polybar; right inset mirrors the
+    # bottom inset (15px each side of the corner). Modern dunst syntax:
+    # geometry is deprecated since 1.11 (split into width/origin/offset).
+    width = 500
+    origin = bottom-right
+    offset = (15, 47)
 
     # Show how many messages are currently hidden (because of geometry).
     indicate_hidden = no
@@ -46,7 +42,6 @@
     # The height of the entire notification.  If the height is smaller
     # than the font height and padding combined, it will be raised
     # to the font height and padding.
-    notification_height = 0
 
     # Draw a line of "separator_height" pixel height between two
     # notifications.
@@ -54,10 +49,14 @@
     separator_height = 1
 
     # Padding between text and separator.
-    padding = 25
+    padding = 15
 
     # Horizontal padding.
     horizontal_padding = 50
+
+    # Where the notification appears relative to the screen.
+    # Possible values: top-left, top-center, top-right, middle-left, middle-center, middle-right, bottom-left, bottom-center, bottom-right
+    origin = bottom-right
 
     # Defines width in pixels of frame around the notification window.
     # Set to 0 to disable.
@@ -86,7 +85,7 @@
 
     ### Text ###
 
-    font = Fira Code 14
+    font = Ubuntu Mono 12
 
     # The spacing between lines.  If the height is smaller than the
     # font height, it will get raised to the font height.
@@ -183,7 +182,8 @@
     #dmenu = /usr/bin/dmenu -p dunst:
     #dmenu = ~/.local/bin/notification_activate -dmenu -p "Notification action :" -width -80 -height -60 -no-custom -format 's'
 
-    dmenu = /usr/bin/rofi -dmenu -p "Notification action:" -width -80 -height -60 -no-custom -format 's'
+    # The hlwm-themed common rofi theme (rofi/hlwm.rasi in the dots repo)
+    dmenu = /usr/bin/rofi -dmenu -theme ~/.config/rofi/hlwm.rasi -p "Notification action:"
 
     # Browser for opening urls in context menu.
     browser = /usr/bin/firefox -new-tab
@@ -196,20 +196,6 @@
 
     # Define the class of the windows spawned by dunst
     class = Dunst
-
-    # Print a notification on startup.
-    # This is mainly for error detection, since dbus (re-)starts dunst
-    # automatically after a crash.
-    startup_notification = false
-
-    # Manage dunst's desire for talking
-    # Can be one of the following values:
-    #  crit: Critical features. Dunst aborts
-    #  warn: Only non-fatal warnings
-    #  mesg: Important Messages
-    #  info: all unimportant stuff
-    # debug: all less than unimportant stuff
-    verbosity = mesg
 
     # Define the corner radius of the notification window
     # in pixel size. If the radius is 0, you have no rounded
@@ -240,8 +226,22 @@
     # * close_current: Close current notification.
     # * close_all: Close all notifications.
     mouse_left_click = do_action
-    mouse_middle_click = close_all
     mouse_right_click = close_current
+    mouse_middle_click = close_all
+
+# THE notification sound: no filters -> matches EVERY notification (dunst
+# rules match all when they define no filters; always_run_script=true above
+# keeps it running even for suppressed ones). dunst resolves the bare name
+# through PATH — the script is dots/dunst/.local/bin/dunst-sound.
+[sound-all]
+    script = dunst-sound
+
+# The orchestrator tracker's PERSISTENT class (minimized / separation /
+# death): styled by urgency (normal = the regular yellow look, critical
+# = red) but NO timeout — the timeout would destroy the action callback.
+[track-persistent]
+    category = track-persistent
+    timeout = 0
 
 # Experimental features that may or may not work correctly. Do not expect them
 # to have a consistent behaviour across releases.
@@ -270,9 +270,11 @@
     #icon = /path/to/icon
 
 [urgency_critical]
-    background = "#AA0033"
-    foreground = "#EEEEEE"
-    frame_color = "#FEEF69"
+    # border in alacritty magenta, text in alacritty red, over a
+    # #333333 background
+    background = "#333333"
+    foreground = "#eb4d4b"
+    frame_color = "#a55eea"
     timeout = 0
     # Icon for notifications with critical urgency, uncomment to enable
     #icon = /path/to/icon
@@ -360,6 +362,21 @@
     format = "<b>SYSTEM</b>:\n%b\n<i>%s</i>"
 	history_ignore = yes
 
+[msi-check]
+    # Notifications from MSI Check script
+    appname = "MSI Check"
+    urgency = critical
+    history_ignore = no
+    newline = wrap
+    ignore_newline = no
+
+[mail]
+    # Notifications from Mail check script
+    appname = "Mail"
+    urgency = critical
+    history_ignore = no
+    newline = wrap
+
 #[ignore]
 #    # This notification will not be displayed
 #    summary = "foobar"
@@ -375,6 +392,7 @@
 #    summary = "foobar"
 #    skip_display = yes
 
+# Custom test rule removed to use existing urgency_critical theme
 #[signed_on]
 #    appname = Pidgin
 #    summary = "*signed on*"

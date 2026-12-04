@@ -1,46 +1,34 @@
 #!/bin/bash
 
-# incoming 
-alias sxhkdrc="vim $HOME/.config/sxhkd"
-#alias bspwmrc="vim $HOME/.config/bspwm"
-alias wmrc="vim $HOME/.config/herbstluftwm/autostart"
-alias sx="sxhkd"
-alias bs="bspwm"
-alias aliases="vim $HOME/.config/aliases && source $HOME/.config/aliases"
-alias alisa=aliases
-alias rc="vim $HOME/.config/rc"
-alias profile="vim $HOME/.config/profile"
+# Please
+alias please='sudo "$BASH" -c "$(history -p !!)"'
 
+# Bat
+alias bat='batcat'
+
+# Shell  
 alias ls='ls --color=auto'
-alias la='ls -l --color=auto'
-alias lal='ls -al --color=auto'
+alias la='ls -al --color=auto'
+alias al='ls -ral --color=auto'
 alias l='ls'
 alias s='ls -r'
 
-alias please='sudo "$BASH" -c "$(history -p !!)"'
-
+# Git
+alias ush='git push'
+alias ull='git pull'
+alias repo='git pull --ff --autostash && git push; git status'
 alias status='git status'
 alias commit='git commit'
-alias addg='git add'
-alias diffg='git diff'
+alias add='git add'
+alias gdiff='less -R - <<< "$(git -c color.ui=always status --short)"; git diff -- '
+alias glog='less -R - <<< "$(git -c color.ui=always log -a --oneline)"'
 
-# General
-alias v="vim"
-alias vv="vim ."
-
+# Misc
+alias core=code
+alias alisa=alias
 alias plan='vim +set\ ft=todo ~/.plan'
 alias adventure='vim "~/adventures/$(date).txt"'
 alias today='date;cal'
-
-alias vimrc='vim .vim/vimrc'
-alias zshrc="vim $HOME/.zshrc"
-
- # 
- # alias s="ls -tr -1h --color=tty"
- # alias sl="ls -r"
- # alias ll="ls -rlAt -1h --color=tty"
- # alias l="ls -tAh -1"
- # 
 
 # Windows
 alias explorer="explorer.exe"
@@ -51,8 +39,41 @@ alias yeet="yay -Rns"
 alias hc=herbstclient
 
 # Files
-alias cd..="cd .."
 alias cp="cp -vi"
 alias df=duf||df
 alias open=xdg-open
 
+# WM Stuff
+alias context="bat $HOME/.cache/herbstluftwm/context.tsv"
+alias config="cd $HOME/.config && ls -l"
+alias theme="$EDITOR $HOME/.local/bin/reload_theme"
+alias autostart="$EDITOR $HOME/.config/herbstluftwm/autostart $HOME/dots; herbstclient reload"
+alias aliases="$EDITOR $HOME/.config/aliases && source $HOME/.config/aliases"
+alias exports="$EDITOR $HOME/.config/exports && source $HOME/.config/exports"
+alias dots="cd $HOME/dots && tree -aL 2 -I '.git' $HOME/dots 2&>/dev/null || ls -AL ./**"
+alias bin="cd $HOME/.local/bin && ls -ralA --color=always |less -R"
+
+alias opencodec="$EDITOR --new-window $HOME/dots $HOME/.config/opencode/opencode.json"
+alias mail="himalaya"
+
+alias development="cd $HOME/development && ls -l */ && git status"
+alias system="cd $HOME/development/system && ls -l */ && git status"
+
+alias personal="cd $HOME/development/personal && ls -l */ && git status"
+alias website="cd $HOME/development/personal/website && ls -l */ && git status"
+
+# Quick changedir 
+alias ..="cd .."
+alias ~~="cd -"
+alias cd--="cd -"
+alias back="cd -"
+alias up="cd .."
+alias home="cd ~"
+
+# General Quickopen
+alias o="$EDITOR"
+alias odot="$EDITOR $NEW_WINDOW"
+
+# AI/Development
+alias letsgo="opencode --continue"
+alias plan="task"

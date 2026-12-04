@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox (Windows)
+GenericName=Web Browser
+Comment=Launch Windows Firefox via WSL wrapper
+Exec=firefox %u
+Terminal=false
+Icon=web-browser-symbolic
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/unknown;x-scheme-handler/about;x-scheme-handler/http;x-scheme-handler/https;text/html;

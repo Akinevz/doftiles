@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "theme": {
+    "name": "herbst-purple",
+    "mode": "dark"
+  },
+  "session": {
+    "permissions": "autoaccept"
+  }
+}

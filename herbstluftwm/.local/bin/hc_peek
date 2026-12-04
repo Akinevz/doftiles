@@ -1,0 +1,79 @@
+#!/bin/bash
+# hc_peek - Peek at current window and open switcher for filtered list
+#
+# Usage: hc_peek [-c|-f] [<winid>]
+#   no argument -> the focused window; -c -> the selected client of
+#   the current tiling frame; -f -> the focused float; an explicit
+#   winid argument wins over -c/-f.
+
+usage() {
+    cat <<'EOF'
+hc_peek — peek at a window (raise + focus it) for a filtered switcher.
+
+Usage: hc_peek [-c|-f] [<winid>]
+
+Options:
+  -c          target the selected client of the current tiling frame
+  -f          target the focused floating window
+  -h, --help  show this help and exit
+
+With no arguments the focused window is used; an explicit winid wins.
+EOF
+}
+
+# --- target resolution ----------------------------------------------------
+# No argument -> the focused client; -c -> the selected client of the
+# current tiling frame; -f -> the focused float (only while the floating
+# layer is focused). -c and -f are mutually exclusive; an explicit wid
+# argument wins over both.
+wid=""
+cf=""
+while [ $# -gt 0 ]; do
+    case $1 in
+        -h|--help) usage; exit 0 ;;
+        -c|-f)
+            [ -z "$cf" ] || { echo "hc_peek: -c and -f are mutually exclusive" >&2; exit 1; }
+            cf=$1
+            ;;
+        -*) echo "hc_peek: unknown option '$1'" >&2; exit 1 ;;
+        *) wid=$1 ;;
+    esac
+    shift
+done
+
+if [ -z "$wid" ] && [ -n "$cf" ]; then
+    if [ "$cf" = -c ]; then
+        cc=$(herbstclient attr tags.focus.tiling.focused_frame.client_count 2>/dev/null || echo 0)
+        wid=""
+        case $cc in
+            [1-9]|[1-9][0-9]*)
+                sel=$(herbstclient attr tags.focus.tiling.focused_frame.selection 2>/dev/null || true)
+                wid=$(herbstclient attr "tags.focus.tiling.focused_frame.client_${sel}.winid" 2>/dev/null || true)
+                ;;
+        esac
+        [ -n "$wid" ] || { echo "hc_peek: no client in the current tiling frame" >&2; exit 1; }
+    else
+        ff=$(herbstclient attr tags.focus.floating_focused 2>/dev/null || echo false)
+        wid=$(herbstclient attr clients.focus.winid 2>/dev/null || true)
+        if [ "$ff" != "true" ] || [ -z "$wid" ]; then
+            echo "hc_peek: no focused floating window" >&2
+            exit 1
+        fi
+    fi
+elif [ -z "$wid" ]; then
+    wid=$(herbstclient attr clients.focus.winid 2>/dev/null || true)
+fi
+current_winid=$wid
+
+# If we have a valid window ID, raise and jump to it
+if [ -n "$current_winid" ]; then
+    herbstclient raise "$current_winid" && herbstclient jumpto "$current_winid"
+fi
+
+# switcher function
+switcher() {
+    rofi -modi windowcd -show windowcd \
+        -theme ~/.config/rofi/window-switcher.rasi \
+        -window-match-fields class \
+        -filter "$1"
+}

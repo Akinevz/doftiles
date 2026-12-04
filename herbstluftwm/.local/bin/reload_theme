@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# reload_theme — herbstluftwm colors, decorations, and wallpaper.
+# Sibling of the autostart script (which calls it on every (re)start)
+# and symlinked into .local/bin, so it can also be run directly.
+#
+# Fresh-start guard: the hlwm environment flag below is set the first
+# time the theme is applied. hlwm survives `herbstclient reload` (only
+# the autostart re-runs, the WM process — and its environment — stays
+# alive), so reloads skip this entire block and decorations are never
+# re-set mid-session (no theme jitter). The flag vanishes whenever
+# hlwm itself restarts, which re-applies the theme.
+#
+# Usage: reload_theme [-f]
+#   -f  force: skip the fresh-start guard and re-apply the theme even
+#       when already applied this session — e.g. after editing this
+#       file (no unsetenv dance needed).
+
+set -euo pipefail
+
+DISPLAY=${DISPLAY:-localhost:0.0}
+# defensive: an inherited-but-DEAD display hangs X clients forever — probe
+# for a reachable one with `on-deploy detect-server` (the central
+# detectDisplay probe: inherited DISPLAY, localhost:0.0/1.0, :0/:1, each
+# bounded 2s, exit 1 when nothing answers — env untouched on failure).
+_svr=$(on-deploy detect-server 2>/dev/null) && DISPLAY=$_svr
+export DISPLAY
+unset _svr WAYLAND_DISPLAY
+
+herb() {
+    herbstclient "$@"
+}
+
+force=0
+if [ "${1:-}" = "-f" ] || [ "${1:-}" = "--force" ]; then
+    force=1
+elif [ -n "${1:-}" ]; then
+    echo "usage: reload_theme [-f]" >&2
+    exit 1
+fi
+
+# Already applied in this hlwm instance — nothing to do (unless -f).
+if [ "$force" -eq 0 ] && [ -n "$(herb getenv PF_THEME_APPLIED 2>/dev/null || true)" ]; then
+    echo "usage: reload_theme [-f]" >&2
+    echo "theme already applied; use -f to force re-apply" >&2
+    exit 0
+fi
+
+BACKGROUND_HEX='#2C001E'
+herb spawn hsetroot -solid "$BACKGROUND_HEX"
+
+herb lock
+trap 'herb unlock' EXIT
+# Failure-safe: a theme file error must not abort the script before
+# the unlock runs (set -e would leak the lock and hang the WM).
+source "${HOME}/.config/herbstluftwm/theme" \
+    || echo "reload_theme: the theme file failed to source" >&2
+
+# Theme subsection partials (stow-merged from the herbst_titles
+# package): every theme.d/*.theme is sourced after the main theme so
+# its overrides win.
+for _theme_part in "$HOME"/.config/herbstluftwm/theme.d/*.theme; do
+    [ -e "$_theme_part" ] || continue
+    source "$_theme_part" \
+        || echo "reload_theme: could not source $_theme_part" >&2
+done
+
+herb unlock
+trap - EXIT
+
+herb setenv PF_THEME_APPLIED 1

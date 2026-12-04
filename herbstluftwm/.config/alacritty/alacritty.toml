@@ -1,0 +1,115 @@
+[colors.bright]
+black = "#6e4c75"
+blue = "#00a8ff"
+cyan = "#00d2d3"
+green = "#20bf6b"
+magenta = "#a55eea"
+red = "#eb4d4b"
+white = "#f0f0f0"
+yellow = "#faea29"
+
+[colors.normal]
+black = "#300A24"
+blue = "#48afef"
+cyan = "#0bc4bd"
+green = "#48b686"
+magenta = "#ff9f43"
+red = "#ef6155"
+white = "#f0f0f0"
+yellow = "#feef69"
+
+[colors.primary]
+background = "#300A24"
+foreground = "#f0f0f0"
+
+[cursor.style]
+shape = "Block"
+
+[font]
+size = 16.0
+
+[font.normal]
+family = "Ubuntu Mono"
+style = "Regular"
+
+[font.bold]
+family = "Ubuntu Mono"
+style = "Bold"
+
+[font.italic]
+family = "Ubuntu Mono"
+style = "Italic"
+
+# --- Keyboard Bindings Section ---
+
+[[keyboard.bindings]]
+action = "Paste"
+key = "v"
+mods = "Control|Shift"
+
+[[keyboard.bindings]]
+action = "Copy"
+key = "c"
+mods = "Control|Shift"
+
+[[keyboard.bindings]]
+action = "ResetFontSize"
+key = "Key0"
+mods = "Control"
+
+[[keyboard.bindings]]
+action = "IncreaseFontSize"
+key = "Equals"
+mods = "Control|Shift"
+
+[[keyboard.bindings]]
+action = "IncreaseFontSize"
+key = "Plus"
+mods = "Control|Shift"
+
+[[keyboard.bindings]]
+action = "DecreaseFontSize"
+key = "Minus"
+mods = "Control|Shift"
+
+[[keyboard.bindings]]
+action = "IncreaseFontSize"
+key = "Key3"
+mods = "Control"
+
+[[keyboard.bindings]]
+action = "DecreaseFontSize"
+key = "Key4"
+mods = "Control"
+
+# Ctrl + Left Arrow (Move word left)
+[[keyboard.bindings]]
+key = "Left"
+mods = "Control"
+chars = "\u001bb"
+
+# Ctrl + Right Arrow (Move word right)
+[[keyboard.bindings]]
+key = "Right"
+mods = "Control"
+chars = "\u001bf"
+
+# Ctrl + Backspace (Delete word backward)
+[[keyboard.bindings]]
+key = "Back"
+mods = "Control"
+chars = "\u0017"
+
+# Ctrl + Delete (Delete word forward)
+[[keyboard.bindings]]
+key = "Delete"
+mods = "Control"
+chars = "\u001bd"
+
+# --- End Keyboard Bindings ---
+
+[selection]
+semantic_escape_chars = """,│`|:"' ()[]{}<>"""
+
+[window]
+opacity = 0.95

@@ -1,6 +1,37 @@
-[submodule "shell/.cache/powerlevel10k"]
-	path = shell/.cache/powerlevel10k
-	url = https://github.com/romkatv/powerlevel10k.git
-[submodule "shell/.cache/oh-my-zsh"]
-	path = shell/.cache/oh-my-zsh
-	url = https://github.com/Akinevz/ohmyzsh
+[submodule "polyframes/.local/share/polyframes"]
+	path = polyframes/.local/share/polyframes
+	url = https://github.com/akinevz2/polyframes
+	branch = main
+[submodule "herbstutil/.local/share/herbstutil"]
+	path = herbstutil/.local/share/herbstutil
+	url = https://github.com/akinevz2/herbstutil
+	branch = main
+[submodule "on-deploy/.local/share/on-deploy"]
+	path = on-deploy/.local/share/on-deploy
+	url = https://github.com/akinevz2/on-deploy.git
+	branch = main
+[submodule "herbctl/.local/share/herbctl"]
+	path = herbctl/.local/share/herbctl
+	url = https://github.com/akinevz2/herbctl.git
+	branch = main
+[submodule "get/.local/share/got-source"]
+	path = get/.local/share/got-source
+	url = https://github.com/akinevz2/got-source.git
+	branch = main
+[submodule "polytags/.local/share/polytags"]
+	path = polytags/.local/share/polytags
+	url = https://github.com/akinevz2/polytags.git
+[submodule "job-search-mcp"]
+	path = job-search-mcp/.local/share/job-search-mcp
+	url = https://github.com/ewanlimr25/job-search-mcp
+[submodule "opencode/.local/share/opencode-hlwm-orchestrator"]
+	path = opencode/.local/share/opencode-hlwm-orchestrator
+	url = https://github.com/akinevz2/opencode-hlwm-orchestrator
+[submodule "opencode/.local/share/opencode-engage"]
+	path = opencode/.local/share/opencode-engage
+	url = https://github.com/akinevz2/opencode-engage
+	branch = main
+[submodule "blitch/.local/share/blitch"]
+	path = blitch/.local/share/blitch
+	url = https://github.com/akinevz2/blitch.git
+	branch = main

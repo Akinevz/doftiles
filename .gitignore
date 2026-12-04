@@ -1,8 +1,89 @@
-/shell/.cache/
+shell/.cache/
 *.swp
 *.un~
-/vim/.vim/bundle/
-/vim/.vim/.netrwhist
-/vim/.vim/spell/en.utf-8.add
-/vim/.vim/spell/en.utf-8.add.spl
-viminfo
+
+# the MANIFESTS: *.depends are the ONE file per manifest (stows, wm,
+# system, services). The pattern is gitignored; the content is
+# force-add committed (mainline by default since 2026-11-13; a user
+# branch is optional for private deltas — see AGENTS.md Manifests).
+*.depends
+
+# built artifacts LINKED into the stow packages by the per-package
+# depends Makefiles (dots/<pkg>/.local/state/depends/<pkg>.Makefile) —
+# the stow packages own them, the repo does not track them
+# the deploy staging: the build output lands dots/<pkg>/.local/bin/
+# (per-package depends Makefiles) — never tracked; the stow step deploys
+# the exact artifact to ~/.local/bin
+herbctl/.local/bin/
+polyframes/.local/bin/
+polytags/.local/bin/
+blitch/.local/bin/
+depends/.local/bin/*
+!depends/.local/bin/install
+!depends/.local/bin/dots-commit
+herbstutil/.local/bin/
+on-deploy/.local/bin/*
+!on-deploy/.local/bin/on-deploy
+
+# defensively: the build sleds (the submodules' own residues cannot leak
+# up here, but bun install can land at a package root if the cwd slips)
+polyframes/node_modules/
+herbctl/node_modules/
+depends/node_modules/
+herbstutil/node_modules/
+polytags/node_modules/
+blitch/node_modules/
+**/.on-deploy-release/
+vim/.vim/bundle/
+vim/.vim/.netrwhist
+vim/.vim/spell/en.utf-8.add
+vim/.vim/spell/en.utf-8.add.spl
+vim/.vim/.netrwhist
+vim/.vim/viminfo
+
+opencode/.config/opencode/opencode.jsonc
+
+# the opencode-engage plugin: vendored submodule checkout (synced to
+# github.com/akinevz2/opencode-engage); stow ships it, the repo carries
+# only the gitlink (+ its .gitmodules registration)
+opencode/.local/bin/opencode-engage-tui
+opencode/.local/bin/opencode-engage-panel
+
+# personal identity ships only on personal branches (kine) — never main
+shell/.my-credentials
+**/.my-credentials-env
+**/*.env
+# …except the exports.d env fragments: they ARE the deployable form of a
+# package's env (dots/job-search-mcp/.local/share/exports.d/) and the
+# recursive loader in shell/.config/exports sources them by glob.
+!**/exports.d/*.env
+# …but a fragment carrying a LIVE key (SERPER_API_KEY) stays untracked:
+# deployed by stow, present on the machine, never on the remote.
+**/job-search-mcp/.local/share/exports.d/*.env
+# …and the opencode package's fragment carries the live unsloth serving
+# token for this node — same doctrine: deployed by stow, never tracked
+opencode/.local/share/exports.d/*.env
+# user-managed notification files
+notifs.d/
+# the on-deploy artifact home (2026-11 resplit: the binary lives with its
+# own stow package; the depends meta-package stays REMNANTS ONLY)
+
+# the get package: the got artifact + the deployed get.sh staging
+get/.local/bin/
+get/.local/share/got/
+
+# opencode runtime-managed state (opencode's own plugin/config managers
+# write these through the stow fold — machine-tunable, never tracked)
+opencode/.config/opencode/service.json
+opencode/.config/opencode/dcp.jsonc
+
+# the himalaya package: the release-fetch artifact (the account
+# secrets file credentials.env is covered by **/*.env above)
+himalaya/.local/bin/
+oama/.local/bin/
+
+# the notion package: the integration token never enters the repo
+opencode/.config/notion/
+
+# the development repo (its own git remote; stow is not involved)
+/development

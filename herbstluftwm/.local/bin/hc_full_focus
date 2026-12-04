@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# hc_full_focus — Mod-Shift-f "full focus" behaviour
+#
+# Short-circuits hc_focus's logic — fullscreen is the priority:
+#   1. focused window is effectively floating  -> un-float it (re-tiling)
+#   2. focused window is fullscreened          -> un-fullscreen AND float it
+#   3. otherwise                               -> fullscreen the focused window
+
+set -euo pipefail
+
+DISPLAY=${DISPLAY:-localhost:0.0}
+export DISPLAY
+
+hc() { herbstclient "$@"; }
+
+case "${1:-}" in
+    -h|--help)
+        cat <<'EOF'
+hc_full_focus — Mod-Shift-f "full focus": un-float, or leave
+fullscreen + float, or fullscreen the focused window (priority order
+in the header below).
+
+Usage: hc_full_focus
+
+Options:
+  -h, --help  show this help and exit
+
+Keybind helper: always operates on the focused window — no window
+arguments and no -c/-f targeting.
+EOF
+        exit 0
+        ;;
+esac
+
+eff=$(hc attr clients.focus.floating_effectively 2>/dev/null || echo 0)
+
+if [ "$eff" = "1" ]; then
+    # Case 1: drop out of floating entirely
+    hc chain \
+        . attr tags.focus.floating off \
+        . attr clients.focus.floating off \
+        . attr clients.focus.fullscreen off
+fi
+
+fullscreen=$(hc attr clients.focus.fullscreen 2>/dev/null || echo false)
+
+if [ "$fullscreen" = "true" ]; then
+    # Case 2: leave fullscreen but keep the window in front — float it
+    hc chain \
+        . attr clients.focus.fullscreen off \
+        . attr clients.focus.floating on
+    exec "$HOME/.local/bin/herbctl" center root
+fi
+
+# Case 3: fullscreen the focused window
+hc attr clients.focus.fullscreen on

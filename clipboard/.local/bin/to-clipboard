@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# to-clipboard: stdin -> windows clipboard (wsl, no x server involved)
+# utf-8 safe by default; CB_LEGACY=1 uses clip.exe (faster, ascii only:
+# clip.exe decodes stdin as the OEM codepage and mangles everything else)
+set -euo pipefail
+
+# Resolve a Windows interop binary: PATH first, then the interop mount.
+# powershell.exe is virtualized away at System32 from WSL; use its real path.
+winexe() {
+  if command -v "$1" >/dev/null 2>&1; then
+    command -v "$1"
+  elif [ "$1" = powershell.exe ]; then
+    printf '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
+  else
+    printf '/mnt/c/Windows/System32/%s' "$1"
+  fi
+}
+
+sink() {
+  if [ -n "${CB_LEGACY:-}" ]; then
+    "$(winexe clip.exe)"
+  else
+    "$(winexe powershell.exe)" -NoProfile -Command '[Console]::InputEncoding=[Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())'
+  fi
+}
+
+if [ $# -gt 0 ]; then
+  printf 'usage: to-clipboard  (reads stdin; no arguments)\n' >&2
+  exit 2
+fi
+
+sink

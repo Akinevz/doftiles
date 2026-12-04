@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# env-splat — collect and ad-hoc splat-load every env key known to this
+# machine (the shell package's one-shot env injector).
+#
+# Every env-bearing file on the box lives in one of these shapes, and
+# env-splat scans them all — repo-side CANONICAL copies first-class:
+#
+#   ~/.exports                       export-style shell fragment
+#   ~/.config/exports.d/*.sh         opt-in package fragments (the wsl block)
+#   ~/.my-credentials-env            dotenv — the configure-generated artifact
+#   ~/.local/share/exports.d/*.env   deployed package dotenv fragments
+#   ~/dots/*/.local/share/exports.d/*.env   the canonical copies (also
+#                                    catches packages not yet stowed)
+#   ~/dots/shell/.cache/*.env        package cache env (tokens &c.)
+#   any stray ~/dots .env / .env.*   future-proof discovery (outside
+#                                    .git and node_modules, ≤256 KiB)
+#
+# Load order (later sources win):
+#   startup fragments → credentials → package env → repo cache → strays
+#
+# Usage:
+#   eval "$(env-splat)"           splat-load everything into this shell
+#   eval "$(env-splat --soft)"    ...without clobbering already-set keys
+#   env-splat --list              key NAMES only (no values — safe to eyeball)
+#   env-splat --files             the source files, in load order
+#
+# Both parser shapes are supported: dotenv (KEY=value, optional `export`
+# prefix, optional surrounding quotes) and export-style shell fragments
+# (emitted raw, so $-expansions and quoting survive the eval intact).
+
+set -euo pipefail
+shopt -s nullglob
+
+mode=load
+soft=0
+case ${1:-} in
+    --soft) soft=1 ;;
+    --list | --files) mode=$1 ;;
+esac
+
+# ── source collection ────────────────────────────────────────────────
+files=()
+seen_files=":"
+
+add() {
+    local f
+    for f in "$@"; do
+        case $seen_files in *":$f:"*) continue ;; esac
+        [ -f "$f" ] && [ -r "$f" ] || continue
+        seen_files="$seen_files$f:"
+        files+=("$f")
+    done
+}
+
+# 1. startup fragments (export-style shell)
+add "$HOME/.exports"
+add "$HOME"/.config/exports.d/*.sh
+# 2. credentials (dotenv)
+add "$HOME/.my-credentials-env"
+# 3. deployed + canonical package env (dotenv)
+add "$HOME"/.local/share/exports.d/*.env
+add "$HOME"/dots/*/.local/share/exports.d/*.env
+# 4. package cache env
+add "$HOME"/dots/shell/.cache/*.env
+# 5. strays anywhere in the repo
+while IFS= read -r _f; do
+    add "$_f"
+done < <(find "$HOME/dots" \( -name node_modules -o -name .git \) -prune -o \
+    -type f \( -name '*.env' -o -name '.env' -o -name '.env.*' \) \
+    -size -256k -print 2>/dev/null)
+
+if [ "$mode" = --files ]; then
+    printf '%s\n' "${files[@]}"
+    exit 0
+fi
+
+# ── parsers ──────────────────────────────────────────────────────────
+seen_keys=":"
+
+remember() {  # $1=key — dedup key names for --list
+    case $seen_keys in *":$1:"*) return 1 ;; esac
+    seen_keys="$seen_keys$1:"
+    return 0
+}
+
+# dotenv / single-line export file → emit parsed, %q-quoted exports
+emit_dotenv() {
+    local line key val
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        case $line in '' | \#*) continue ;; esac
+        case $line in export\ *) line=${line#export } ;; esac
+        case $line in *=*) key=${line%%=*} val=${line#*=} ;;
+        *) continue ;; esac
+        case $key in '' | *[!A-Za-z0-9_]*) continue ;; esac
+        case $val in
+            \"*\") val=${val#\"} val=${val%\"} ;;
+            \'*\') val=${val#\'} val=${val%\'} ;;
+        esac
+        if [ "$mode" = --list ]; then
+            remember "$key" && printf '%s\n' "$key"
+            continue
+        fi
+        if [ "$soft" = 1 ]; then
+            printf '[[ -z "${%s+x}" ]] && export %s=%q\n' "$key" "$key" "$val"
+        else
+            printf 'export %s=%q\n' "$key" "$val"
+        fi
+    done < "$1"
+}
+
+# export-style shell fragment → emit the export lines RAW (shell
+# semantics — expansions and quoting — survive the eval intact)
+emit_export_file() {
+    local _line key
+    while IFS= read -r _line; do
+        if [ "$mode" = --list ]; then
+            key=${_line#"${_line%%[![:space:]]*}"} # strip leading spaces
+            key=${key#export}
+            key=${key#"${key%%[![:space:]]*}"}     # strip spaces after it
+            key=${key%%=*}
+            remember "$key" && printf '%s\n' "$key"
+        else
+            _line=${_line#"${_line%%[![:space:]]*}"} # drop indentation
+            if [ "$soft" = 1 ]; then
+                key=${_line#export}
+                key=${key#"${key%%[![:space:]]*}"}
+                key=${key%%=*}
+                printf '[[ -z "${%s+x}" ]] && %s\n' "$key" "$_line"
+            else
+                printf '%s\n' "$_line"
+            fi
+        fi
+    done < <(grep -E '^[[:space:]]*export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*=' \
+        "$1" || true)
+}
+
+for f in "${files[@]}"; do
+    case $f in
+        *.env | *.env.* | */.env | */.env.* | */.my-credentials-env)
+            emit_dotenv "$f" ;;
+        *) emit_export_file "$f" ;;
+    esac
+done

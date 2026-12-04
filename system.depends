@@ -1,0 +1,13 @@
+# system.required — the SUBMODULE manifest: each non-comment line is a stow
+# package followed by its dots-relative submodule path(s). This is the
+# CONFIGURED scope of `on-deploy depends` (sync/build/install walk) and the
+# source of the submodule walkers; comments (#) are preserved.
+# 2026-11: each bun.ts submodule hosts ITS OWN artifact package
+# (bat's bat-src submodule was pruned the same month: pkg-only).
+herbctl herbctl/.local/share/herbctl
+blitch blitch/.local/share/blitch
+herbstutil herbstutil/.local/share/herbstutil
+opencode opencode/.local/share/opencode-hlwm-orchestrator
+polyframes polyframes/.local/share/polyframes
+get get/.local/share/got-source
+polytags polytags/.local/share/polytags

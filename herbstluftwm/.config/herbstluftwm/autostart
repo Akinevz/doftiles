@@ -1,0 +1,482 @@
+#!/usr/bin/env bash
+
+unset WAYLAND_DISPLAY
+# DISPLAY is owned by the unit env (check-x-server persisted it, e.g.
+# localhost:1.0 on this machine); ~/.exports may only FALL BACK — the
+# exports.d fragments default it to localhost:0.0, which on a machine
+# whose X server lives elsewhere would hang every herbstclient below
+# in SYN-SENT (bind-ghosted port 6000). Capture before, restore after.
+_unit_display=${DISPLAY:-}
+source ${HOME}/.exports
+DISPLAY=${_unit_display:-$DISPLAY}
+unset _unit_display
+
+export local=${HOME}/.local/bin
+
+herb() {
+    herbstclient "$@"
+}
+
+keyreg() {
+    herb keybind "$@"
+}
+
+
+### MODS ###
+Mod=Mod1            # Alt — primary mod inside Xephyr
+ModShift=Mod1-Shift
+ModCtrl=Mod1-Control
+
+### SIZES ###
+# resizestep: frame resizes (RESIZING below + the nav corner binds);
+# nudgestep: fine window resizes. Both are FRACTIONS of the frame/
+# monitor dimension (hlwm resize DIRECTION [FRACTIONDELTA]; for a
+# focused FLOAT the delta is ignored — it grows toward the next edge).
+# resize takes NO --level flag (that's focus/shift only).
+resizestep=0.02
+nudgestep=0.01
+
+### REGISTER RELOAD ###
+herb emit_hook reload
+herb set_layout max
+herb keyunbind --all
+# kill stale panel processes from a previous session; the polywins
+# hook listener exits with polybar (it is a child process)
+herb spawn ${HOME}/.local/bin/polyctl reload
+
+### SPAWN ENVIRONMENT ###
+# hlwm's spawn env inherits the systemd default PATH, which lacks the
+# nvm toolchain (herbstutil lives there and the hc_* helpers read WM
+# state through it). Push the user node toolchain into the WM's spawn
+# env explicitly — idempotent, nvm-version agnostic.
+for _nvm_bin in "$HOME"/.config/nvm/versions/node/*/bin; do
+    if [ -x "$_nvm_bin/herbstutil" ] && ! herbstclient getenv PATH | grep -qF "$_nvm_bin"; then
+        herb setenv PATH "$_nvm_bin:$(herbstclient getenv PATH)"
+    fi
+done
+# ~/.local/bin must be in the WM spawn env too: the helper scripts
+# spawn through it, and rofi menu selections run via
+# `setsid bash -c` resolving names through PATH. The systemd default
+# PATH lacks it.
+if ! herbstclient getenv PATH | tr ':' '\n' | grep -qxF "$HOME/.local/bin"; then
+    herb setenv PATH "$HOME/.local/bin:$(herbstclient getenv PATH)"
+fi
+
+# Software-GL vars (wsl.sh exports) only apply to login shells; apps
+# spawned BY the WM inherit the WM's env, which lacks them. On WSL the
+# /dev/dri nodes are vgem (no real GPU), so hardware GL attempts fail —
+# WebKit compositing crashes (luakit) and Firefox renders dead windows.
+# Push the software-GL flags into the WM spawn env (same pattern as the
+# PATH push above). Applied live on reload: setenv lands in the running
+# WM's env, so spawned apps inherit without a full WM restart.
+for _var in LIBGL_ALWAYS_INDIRECT LIBGL_ALWAYS_SOFTWARE; do
+    if [ -n "${!_var:-}" ]; then
+        herb setenv "$_var" "${!_var}"
+    fi
+done
+
+### KEYBINDS — nav / focus / floating ###
+# folded back into this master autostart (2026-10): the keys.d/
+# stow-merge loop is gone; these blocks were keys.d/{nav,focus,floating}.sh
+
+# ==== herbst_nav — navigation keybinds (window/tag focus, cycling, tags) ====
+
+# was $ModAlt-Tab → now Alt+Shift+`
+# ModCtrl-c: the rotate complement (ModCtrl-r) — --smart reverses
+# the rotate condition: rotate trees >= 3 frames (the exact complement
+# of the auto-mode <3 threshold), cycle BACKWARDS below it (frames
+# when >1, windows on a single frame). herbctl >= 1.3.0.
+keyreg $ModCtrl-c spawn ~/.local/bin/herbctl rotate --smart
+
+# ==== notifications — dunst ====
+# The old dunst_keybinds fragment is folded here (across 2026 as an
+# unsourced leftover since the keys.d merge — grave bindings live here
+# again). 2026-11 muscle-memory remap: mod-comma SHOWS a notification
+# (history pop), mod-period HIDES the current one, mod-n opens the
+# context menu, modctrl-n triggers the action. modctrl-d stays
+# dismiss-all; modshift-n keeps the paced pop-all.
+# dunst history is LIFO: repeated mod-comma pops go older — the
+# "previous notification" navigation. There is no dunstctl API to
+# detect whether a history popup is open, so no conditional rebinding.
+keyreg $Mod-grave       spawn dunstctl history-pop
+keyreg $Mod-numbersign  spawn dunstctl close
+keyreg $ModCtrl-grave   spawn dunstctl context
+keyreg Ctrl-Shift-space spawn dunstctl close-all
+keyreg Ctrl-Shift-grave spawn pause_notification_toggle
+
+# mod-period: TRIGGER the current notification's action (the click
+# equivalent — the track notifications' recovery)
+keyreg $Mod-period      spawn dunstctl action
+# mod-comma: dismiss ONE (the current notification)
+keyreg $Mod-comma       spawn dunstctl close
+
+# mod-n: re-show one from history (the pop)
+keyreg $Mod-n           spawn dunstctl history-pop
+# mod-m: dismiss ALL
+keyreg $Mod-m           spawn dunstctl close-all
+
+
+keyreg $Mod-w spawn ~/.local/bin/herbctl jump forward
+# Mod-w: the PRIME jump-forward machine — leave the floating layer,
+# then intra-frame cycle +1, inter-frame navigation (frame up), the
+# bare cycle_frame fallback last. Focus-only, never layout
+# modification.
+
+# ModShift-w: mirror of Mod-w's register — the shift-up ladder: first
+# tries shifting the window up (--level=all); when there is
+# nothing above, with >1 window in the focused frame it cycles -1,
+# otherwise it tries cycle_frame, then falls through to rotating the
+# frame tree.
+keyreg $ModShift-w spawn ~/.local/bin/herbctl shift up
+
+keyreg $ModShift-s spawn ~/.local/bin/herbctl shift down
+
+keyreg $ModShift-d spawn ~/.local/bin/herbctl jump dedeck
+
+keyreg $Mod-d spawn ~/.local/bin/herbctl jump deck
+
+# tag switcher
+keyreg $Mod-t               spawn ~/.local/bin/polyframes tags
+
+# FOCUS — levels re-exchanged (2026-11): hjkl navigates VISIBLE objects
+# first (external-only frame swaps win over intra-frame cycling —
+# default_direction_external_only makes the bare `focus <dir>` jump
+# frames only; the --level=all fallback cycles within the frame only
+# when no frame lies in the direction), arrows traverse ALL
+# frames/layers. Directions unchanged on both sets.
+keyreg $Mod-h                   or . focus left . focus --level=all left
+
+keyreg $Mod-j                   or . focus down . focus --level=all down
+
+keyreg $Mod-k                   or . focus up . focus --level=all up
+
+keyreg $Mod-l                   or . focus right . focus --level=all right
+
+keyreg $Mod-Left                focus --level=all left
+
+keyreg $Mod-Down                focus --level=all down
+
+keyreg $Mod-Up                  focus --level=all up
+
+keyreg $Mod-Right               focus --level=all right
+
+# SHIFT windows — Alt+Ctrl+arrows and Alt+Ctrl+hjkl
+# (hjkl slot freed up by dropping the old focus aliases)
+keyreg $ModCtrl-h               shift --level=all left
+
+keyreg $ModCtrl-j               shift --level=all down
+
+keyreg $ModCtrl-k               shift --level=all up
+
+keyreg $ModCtrl-l               shift --level=all right
+
+keyreg $ModCtrl-Left            or . shift --level=frame left . shift --level=all left
+
+keyreg $ModCtrl-Down            or . shift --level=frame down . shift --level=all down
+
+keyreg $ModCtrl-Up              or . shift --level=frame up . shift --level=all up
+
+keyreg $ModCtrl-Right           or . shift --level=frame right . shift --level=all right
+
+# tagspace (hlwm tag) cycling — the brackets hop to the next/prev
+# POPULATED tag (empty tags are skipped; tags visible on another
+# monitor stay skipped, the old --skip-visible semantics). The walker
+# is `herbctl jump prev|next` (the hc_tag-cycle reference
+# implementation, ported); use_index would step through empty tags too.
+keyreg $Mod-bracketleft     spawn ~/.local/bin/herbctl jump prev
+keyreg $Mod-bracketright    spawn ~/.local/bin/herbctl jump next
+
+# window cycling — moved to the shifted brackets
+keyreg $ModShift-bracketleft    cycle_all --skip-invisible -1
+keyreg $ModShift-bracketright   cycle_all --skip-invisible +1
+
+# move the focused window to the previous/next tag by index
+# (move_index takes the same -1/+1 relative index as use_index)
+keyreg $ModCtrl-bracketleft     move_index -1 --skip-visible
+keyreg $ModCtrl-bracketright    move_index +1 --skip-visible
+
+keyreg $ModCtrl-comma       resize left +$resizestep
+
+keyreg $ModCtrl-period      resize right +$resizestep
+
+keyreg $ModShift-comma      shift left
+
+keyreg $ModShift-period     shift right
+
+# ==== herbst_focus — the focus/peek keybinds (mod-s grid, frame cycling) ====
+
+# ModShift-r: rotate the tree (>3 frames) or cycle frames forward; on
+# a single frame it cycles windows in the opposite direction of
+# ModShift-w.
+keyreg $ModCtrl-r spawn ~/.local/bin/herbctl rotate
+
+keyreg $Mod-e spawn ~/.local/bin/herbctl jump backward
+# Mod-e: the OVERLOADED explode — explodeFrame's prime implementation
+# on non-max frames AND on a solo frame (a solo max frame explodes:
+# the second frame spawns); a max tag with MULTIPLE frames traverses
+# (cycle_frame -1).
+
+# the corrected-invariant backward cycle (the former herbctl-nav-cycle
+# get-south register): a single root child or a max frame PREFERS
+# cycle over cycle_frame (the backward layered machine); multiple
+# root children on a non-max frame PREFERS cycle_frame over cycle.
+# (The explode machine was overloaded into Mod-e.)
+# The floating branch: `attr tags.focus.floating_focused true` focuses
+# the floating layer AND doubles as the "are there (non-minimized)
+# floats" conditional — it fails on an empty floating layer, falling
+# through to the alternatives (the failure is quieted in the
+# hc_send-error-daemon's QUIET_MATCH).
+keyreg $Mod-s spawn ~/.local/bin/herbctl jump south
+
+# ==== herbst_floating — the float registers (mod-f / mod-x / mod-ctrl-f) ====
+
+# Mod-q: the LAYERED removal (herbctl remove --frame): a floating
+# window closes; the frame holds windows -> the frame's window closes;
+# the frame is empty -> the frame removes; the frame AND tag are empty
+# -> use_previous + the tag removes.
+keyreg $Mod-q spawn ~/.local/bin/herbctl remove --frame
+
+# peek floats; when the floating layer is empty (or every float is
+# hidden), offer the hidden windows via rofi. The picker (migrated from
+# polyframes hidden) branches on the hidden count: none -> the
+# all-but-focused windows switcher (polyframes windows, exit status
+# propagated — non-zero on cancel), exactly one -> revealed directly,
+# more -> the hidden-windows menu.
+keyreg $Mod-g               spawn ~/.local/bin/herbctl hidden
+
+# tile helper: (re)tiles the focused frame's clients (the migrated
+# polyframes tile — the verb lives in herbctl now)
+keyreg $ModCtrl-t           spawn ~/.local/bin/herbctl tile
+
+# quick float toggle for the focused window: floated windows are
+# centered inside their focused frame (visual float indicator);
+# pressing again focuses the tiling layer — no un-float (un-float
+# happens from the tiling side: an empty focused frame pulls the
+# first float in)
+# (the full state machine lives in `herbctl focus` — the hc_focus
+# script stays on disk as a legacy shim, no keybind calls it.
+# Mod-f = the float TOGGLE: no floats -> the PSEUDO-FULLSCREEN LIFT
+# (float + fill the TAG ROOT geometry, NOT the frame; the pre-lift
+# float geometry is recorded to hlwm env and reverted on the unfloat);
+# a focused float -> UNFLOAT it back to the tiling layer, reverting
+# its floating size to the pre-lift record. Mod-x never un-floats.)
+keyreg $Mod-f               spawn ~/.local/bin/herbctl focus
+
+# zoom: the toggle for windows already in the float layer —
+# cornered (a: the tiled press routes through the corner machine —
+# the EXCLUSIVE-FOREGROUND add, same as Mod-f's lift and Mod-x's
+# yank: the window takes the float session) -> maximize onto a
+# <tag>-max tag (b) -> restore via hc_unmaximize (c) (the
+# maximize/restore record-keeping stays in the hc_maximize/
+# hc_unmaximize helpers, which remain on disk)
+keyreg $ModCtrl-f          spawn ~/.local/bin/herbctl zoom
+
+keyreg $ModShift-f spawn ~/.local/bin/herbctl fullscreen
+
+# x-family final layout: Mod-x runs the register — the STEP-ASIDE
+# machine (`herbctl yank`): a single-frame tag -> use_previous
+# ONLY (any window count); a focused float -> QUARTER-SIZE + centered
+# + hand focus to the tiling layer, NEVER un-floating; from tiling
+# with floats -> focus the float layer and UN-FLOAT the first
+# available window; from tiling without floats -> YANK (float + center
+# in root + fit to the parent frame — the pseudo-fullscreen root fill
+# is Mod-f's) or tidy the empty frame. Mod-m runs the
+# minimize machine (`herbctl minimize --focused` — the hc_minimize targeting:
+# -c/-f/--wid, empty frame -> close_or_remove). ModShift-x is the
+# SEND override of the same register (`herbctl yank --send`, below).
+keyreg $Mod-x               spawn ~/.local/bin/herbctl yank
+# ModShift-x: the SEND override (`herbctl yank --send`): the focused
+# window DRAGGED to the previously-used tag (use_previous + bring);
+# an empty source tag with no focused window opens the tag switcher
+# (the Mod-t register); a switch landing on a still-empty tag after
+# the settle re-read does the same; a single tag (nothing was brought
+# into view) hands off to `herbctl open` prefilled to `herbctl tag `
+# (the create-a-tag palette).
+keyreg $ModShift-x          spawn ~/.local/bin/herbctl yank --send
+# ModCtrl-d: the minimize machine (bare `herbctl minimize`): minimize
+# the focused client; an EMPTY focused frame hands off to the mod-g
+# picker (the hidden machine). The close_or_remove-on-empty-frame
+# targeting stays on `minimize --focused` (the hc_minimize idiom).
+keyreg $ModCtrl-d           spawn ~/.local/bin/herbctl minimize
+
+# ModCtrl-z: on an ALREADY-FLOATING window — pin it to the top-left
+# quadrant of the monitor (`herbctl corner`: the size BECOMES the
+# quadrant, deco-aware, size-hint reconciled; no un-float, no layer
+# change). From the TILING layer — the companion-float / recall
+# machine (`herbctl unfocus`). The dispatch is the verb's exit
+# status: corner GUARDED (a tiled client throws, exit 1) so the ||
+# falls back — the read happens inside the verb at execution time,
+# no branching script, no compare pre-read.
+keyreg $ModCtrl-z           spawn sh -c "$local/herbctl corner || $local/herbctl unfocus"
+
+
+
+# LAUNCHERS
+# TERMINAL="gnome-terminal --zoom 1.5"
+ROFITHEME=${HOME}/.config/rofi/launcher.rasi
+APPLAUNCHER="${HOME}/.local/bin/herbctl launch"
+SCREENSHOTTER="scrot"
+APPSWITCHER="rofi -modi windowcd -show windowcd -theme ${ROFITHEME}"
+
+# terminal — `herbctl terminal` is the $TERMINAL launcher; the rofi
+# WM command selector lives on $Mod-c (`herbctl open`)
+keyreg $Mod-Return          spawn ~/.local/bin/herbctl terminal
+
+# the WM command selector (the dynamic rofi palette over the helper
+# scripts + completable herbctl verbs — the former `run` verb)
+keyreg $Mod-c               spawn ~/.local/bin/herbctl open
+keyreg $ModCtrl-Return     spawn ~/.local/bin/herbctl split launch $APPLAUNCHER
+
+keyreg $ModShift-Return      spawn $APPLAUNCHER
+# shift-t opens a second frame only when the focused one already holds
+# a window; an empty frame stays as is and the terminal opens into it
+keyreg $ModShift-t          chain , spawn ~/.local/bin/herbctl new frame , spawn $TERMINAL
+
+# applauncher
+keyreg $ModCtrl-w           or . and , compare tags.focus.curframe_wcount gt 0 , spawn $APPSWITCHER . close_or_remove         # was Mod-Tab
+
+# CLOSE OR QUIT WM
+# ModShift-q: close ONLY on the tiling layer (floats untouched); the
+# frame is never removed.
+keyreg $ModShift-q spawn ~/.local/bin/herbctl remove --tiling
+keyreg $ModCtrl-q           spawn ~/.local/bin/herbctl xkill
+keyreg $ModShift-r          reload
+
+# WINDOWING
+keyreg $Mod-a spawn ~/.local/bin/herbctl frame left
+keyreg $ModShift-a           or . and , compare tags.focus.curframe_wcount gt 0 , chain ! split left ! focus left . spawn $APPLAUNCHER           # was Mod-Tab
+# ModShift-b: open a split below (unconditional split bottom).
+#
+# ModCtrl-b: focus the frame below; when there is none, split below
+# and call the tile register (herbctl tile).
+keyreg $ModShift-b spawn ~/.local/bin/herbctl frame bottom
+keyreg $ModCtrl-b spawn ~/.local/bin/herbctl shift down
+
+keyreg $ModCtrl-a spawn ~/.local/bin/herbctl shift left
+keyreg $ModCtrl-e spawn ~/.local/bin/herbctl shift right
+# split-auto + the tile register: one verb now (the former
+# `chain . split auto . spawn hc_tile` register)
+keyreg $ModShift-e           spawn ~/.local/bin/herbctl split new
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+# split into direction
+keyreg $Mod-v spawn ~/.local/bin/herbctl frame right --cycle
+keyreg $Mod-b spawn ~/.local/bin/herbctl frame down
+keyreg $ModCtrl-v spawn ~/.local/bin/herbctl frame right
+
+
+
+### TAGS ###
+herb set swap_monitors_to_get_tag 0
+
+# start with ONE tag ("new"); further tags appear on demand
+# (app rules, the create-a-tag palette, or use_index --reserve flows)
+herb rename default new || true
+
+tag_keys=( {1..9} 0 )
+for i in "${!tag_keys[@]}" ; do
+    key="${tag_keys[$i]}"
+    if [ -n "$key" ] ; then
+        keyreg "$Mod-$key" use_index "$i"
+        keyreg "$ModCtrl-$key" move_index "$i"
+    fi
+done
+
+# mouse
+herb mouseunbind --all
+herb mousebind $Mod-Button1 move
+herb mousebind $Mod-Button2 zoom
+herb mousebind $Mod-Button3 resize
+# scroll wheel: cycle windows within current frame (up = previous, down = next)
+herb mousebind $Mod-Button4 call cycle +1
+herb mousebind $Mod-Button5 call cycle -1
+
+
+
+# RESIZING
+
+keyreg $ModShift-h          resize left +$nudgestep
+keyreg $ModShift-j          resize down +$nudgestep
+keyreg $ModShift-k          resize up +$nudgestep
+keyreg $ModShift-l          resize right +$nudgestep
+keyreg $ModShift-Left       resize left +$resizestep
+keyreg $ModShift-Down       resize down +$resizestep
+keyreg $ModShift-Up         resize up +$resizestep
+keyreg $ModShift-Right      resize right +$resizestep
+
+herb set default_direction_external_only 1
+
+
+
+
+# THEME — colors/decorations/wallpaper moved to the sibling "theme"
+# script: it applies only on a fresh WM start (guarded by a persistent
+# hlwm env flag) and exits immediately on reloads, so reloading this
+# autostart never re-sets decorations (no theme jitter).
+"$HOME/.local/bin/reload_theme" -f
+
+herb set snap_distance 10
+herb set snap_gap 5
+
+herb set mouse_recenter_gap 5
+herb set focus_follows_mouse off
+herb set focus_stealing_prevention on
+herb set focus_crosses_monitor_boundaries off
+herb set gapless_grid on
+herb set pseudotile_center_threshold 25
+herb set update_dragged_clients off
+
+# RULES
+herb unrule -F
+herb rule focus=on
+herb rule windowtype~'_NET_WM_WINDOW_TYPE_(DIALOG|UTILITY|SPLASH)' floating=on
+herb rule class~'[Yy]ad' floating=on
+herb rule windowtype='_NET_WM_WINDOW_TYPE_DIALOG' focus=on
+herb rule windowtype~'_NET_WM_WINDOW_TYPE_(NOTIFICATION|DOCK|DESKTOP)' manage=off focus=off
+
+herb rule class='pavucontrol' tag=volume
+herb rule class='spotify' tag=music
+herb rule class='firefox' windowtype='_NET_WM_WINDOW_TYPE_NORMAL' tag=browser
+herb rule title='Task Manager' tag=task
+herb rule title='Config Manager' tag=config
+
+herb set default_frame_layout grid
+
+# unlock, just to be sure
+herb unlock
+
+xmodmap -e "keycode 20 = minus underscore backslash bar backslash bar"
+
+# SESSION SNAPSHOT — run on every autostart pass (fresh start AND
+# reload): refresh the title→tag cache. The script keeps the previous
+# session's file when it captures zero clients, so a fresh WM start
+# (empty before clients map back in) never wipes the last session's
+# roster — inspect it after a reboot with `hc_save-context print`.
+"$HOME/.local/bin/hc_save-context" >/dev/null
+
+# RELOAD DETECTION HOOK
+# Check if this is a fresh start or a reload
+# If reload detected, notify user via dunst to show session reloaded
+STATUS=$(hc_reload_hook)
+if [ "$STATUS" = "reload" ]; then
+    # Reload detected — wm survived, autostart re-running
+    # Send notification via notify-send
+	notify-send -a "herbstluftwm" -u normal -t 2000 "herbstluftwm reloaded" "autostart completed"
+	# Print all reminder notifications
+	~/.local/bin/dunst_print-reminders
+fi

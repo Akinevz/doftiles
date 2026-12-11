@@ -11,14 +11,16 @@ scriptable — prefer it over any interactive TUI.
 
 ## Configuration
 
-- Public config: `~/.config/himalaya/config.toml` (tracked in the dots
-  repo) — three accounts: `akinevz-gmail` (default), `kirilos-gmail`,
-  `akinevz-outlook`. Every account authenticates through **oama**
+- Live config: `~/.config/himalaya/config.toml` (STOWED from the dots
+  `himalaya` package, GITIGNORED — the sanitary rule, 2026-12-11,
+  keeps the login identities out of the repo; the tracked template is
+  `config.example.toml`). The account names and addresses live in the
+  live file only. Every account authenticates through **oama**
   (OAuth credential manager, the dots `oama` package): its
   `access <email>` command prints a fresh access token; oama renews
   automatically.
 - Secrets: OAuth tokens live GPG-encrypted in
-  `~/.local/state/oama/<email>.oama`. NEVER read, print, or quote
+  `~/.local/state/oama/<email>.oauth`. NEVER read, print, or quote
   these files or any `oama access` output; NEVER send token material
   to any model or log. Token plumbing is the config's job.
 - If a call fails with an auth error, run `oama renew <email>`

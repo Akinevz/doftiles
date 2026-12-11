@@ -38,6 +38,22 @@ vim/.vim/bundle/
 vim/.vim/.netrwhist
 vim/.vim/spell/en.utf-8.add
 vim/.vim/spell/en.utf-8.add.spl
+
+# ── the mail identity (the sanitary rule, 2026-12-11): the LIVE mail
+# configs carry the login identities (account addresses, oama
+# invocations, IMAP/SMTP URLs) and the machine's GPG key fingerprint
+# (cryptography-sensitive configuration) — stow links them from the
+# packages, git never tracks them. The tracked *.example templates
+# carry the structure with placeholders. The oama token store lives at
+# ~/.local/state/oama/ (outside this repo); the *.oauth pattern
+# guards a slip.
+himalaya/.config/himalaya/config.toml
+mutt/.config/mutt/muttrc
+oama/.config/oama/config.yaml
+**/*.oauth
+oama/.local/state/
+# the user's private scratch dir (investigation pastes, drafts)
+stash/
 vim/.vim/.netrwhist
 vim/.vim/viminfo
 

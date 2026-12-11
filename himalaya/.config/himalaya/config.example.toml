@@ -1,0 +1,56 @@
+# himalaya config — TEMPLATE (config.example.toml). The LIVE config
+# (config.toml) is GITIGNORED (the sanitary rule, 2026-12-11): it
+# carries the login identities (addresses, oama invocations). Copy
+# this template, fill the placeholders, keep the live file untracked.
+# Stow links the live file from the package.
+#
+# Secrets never live here either way: every account authenticates
+# through oama (the dots `oama` package), whose `access <email>`
+# command prints a fresh OAuth access token (oama renews
+# automatically; its GPG-encrypted token store is
+# ~/.local/state/oama/<email>.oauth — never tracked, never printed).
+
+[accounts.primary-gmail]
+default = true
+email = "PRIMARY@gmail.example"
+display-name = "<your-name>"
+signature-delim = "-- \n"	# the RFC 3676 separator before the signature
+#downloads-dir = "~/.local/share/himalaya/downloads"	# where attachments go
+# Gmail files the sent copy itself — keep no duplicate
+message.send.save-copy = false
+message.reply.posting-style = "top"		# write a reply above the quoted message
+message.forward.posting-style = "top"		# write a forward above the forwarded one
+envelope.list.page-size = 25			# envelopes per page, absent -s
+envelope.list.datetime-fmt = "%F %R"		# ISO-ish dates: script-parseable
+
+[accounts.primary-gmail.gmail]
+user-id = "me"
+auth.token.command = ["oama", "access", "PRIMARY@gmail.example"]
+
+[accounts.secondary-gmail]
+email = "SECONDARY@gmail.example"
+display-name = "<your-name>"
+signature-delim = "-- \n"
+message.send.save-copy = false
+message.reply.posting-style = "top"
+message.forward.posting-style = "top"
+envelope.list.page-size = 25
+envelope.list.datetime-fmt = "%F %R"
+
+[accounts.secondary-gmail.gmail]
+user-id = "me"
+auth.token.command = ["oama", "access", "SECONDARY@gmail.example"]
+
+[accounts.personal-outlook]
+email = "PERSONAL@outlook.example"
+display-name = "<your-name>"
+signature-delim = "-- \n"
+message.send.save-copy = false
+message.reply.posting-style = "top"
+message.forward.posting-style = "top"
+envelope.list.page-size = 25
+envelope.list.datetime-fmt = "%F %R"
+
+[accounts.personal-outlook.msgraph]
+user-id = "me"
+auth.token.command = ["oama", "access", "PERSONAL@outlook.example"]

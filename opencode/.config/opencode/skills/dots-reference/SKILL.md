@@ -106,12 +106,18 @@ forces them all. Wall-clock: `make install` 35.7→10.3s, `make status`
 `himalaya` (CLI) + `oama` (OAuth credential manager). NO passwords:
 OAuth2 everywhere, tokens via `oama access <email>`.
 
-- Accounts: `akinevz-gmail` (default), `kirilos-gmail` (gmail),
-  `akinevz-outlook` (msgraph).
+- Accounts: the identities live in the LIVE configs, which are
+  GITIGNORED (the sanitary rule, 2026-12-11 — the repo never ingests
+  email login identities); the tracked templates are
+  `config.example.toml` / `muttrc.example` / `config.example.yaml`
+  with placeholders. Read the live files locally for the account list.
 - Secrets: GPG-encrypted in `~/.local/state/oama/`. NEVER track/print/log tokens.
 - Client IDs: Thunderbird's PUBLIC registrations — safe to track.
+- GPG: the oama store encrypts to the MACHINE'S OWN key fingerprint —
+  key fingerprints are cryptography-sensitive configuration and stay
+  in the gitignored live config too.
 - Login: `oama authorize google <email>` or `oama authorize microsoft <email> --device`.
-- Adding: authorize → add config block → restow `himalaya`.
+- Adding: authorize → add config block (live files only) → restow `himalaya`.
 
 ## Services / WM runtime model
 

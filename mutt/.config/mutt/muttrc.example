@@ -1,21 +1,27 @@
-# muttrc — the mutt configuration. STOWED, TRACKED: public
-# configuration only, NO secrets. Every account authenticates through
-# oama (the dots `oama` package): `oama access <email>` prints a fresh
-# OAuth access token at the moment mutt needs one (the token store
-# itself is GPG-encrypted in ~/.local/state/oama/ — nothing lands here).
+# muttrc — TEMPLATE (muttrc.example). The LIVE muttrc is GITIGNORED
+# (the sanitary rule, 2026-12-11): it carries the login identities
+# (addresses, oama invocations, IMAP/SMTP URLs). Copy this template,
+# fill the placeholders, keep the live file untracked. Stow links the
+# live file from the package.
 #
-# Accounts (mirroring himalaya's config.toml):
-#   akinevz-gmail   akinevz@gmail.com    (default)
-#   kirilos-gmail   kirilos24@gmail.com
-#   akinevz-outlook akinevz@outlook.com
+# NO secrets here either way: every account authenticates through oama
+# (the dots `oama` package): `oama access <email>` prints a fresh
+# OAuth access token at the moment mutt needs one (the token store
+# itself is GPG-encrypted in ~/.local/state/oama/ — nothing lands
+# here).
+#
+# Placeholder accounts (the live muttrc mirrors himalaya's config):
+#   primary-gmail    PRIMARY@gmail.example    (default)
+#   secondary-gmail  SECONDARY@gmail.example
+#   personal-outlook PERSONAL@outlook.example
 #
 # Gmail speaks OAUTHBEARER (SASL XOAUTH2 also accepted); Office 365
 # speaks XOAUTH2 only. oama's token output is exactly what these
 # mechanisms want.
 
 # ── identity: all three addresses are me ─────────────────────────────
-alternates "akinevz@gmail.com|kirilos24@gmail.com"
-set realname="Kirill Nevzorov"
+alternates "PRIMARY@gmail.example|SECONDARY@gmail.example"
+set realname="<your-name>"
 
 # ── generic comfort ──────────────────────────────────────────────────
 set editor="vim"
@@ -52,73 +58,72 @@ bind pager k previous-line
 # oama renews tokens in the background; this command just reads one.
 # The token-command names the account explicitly (each account-hook
 # re-points these — the values below are the default account's).
-set imap_oauth_refresh_command="oama access akinevz@gmail.com"
-set smtp_oauth_refresh_command="oama access akinevz@gmail.com"
+set imap_oauth_refresh_command="oama access PRIMARY@gmail.example"
+set smtp_oauth_refresh_command="oama access PRIMARY@gmail.example"
 set imap_authenticators="oauthbearer:xoauth2"
 set smtp_authenticators="xoauth2"
 set imap_keepalive=300
 
-# ── the default account (before any hook fires): akinevz-gmail ───────
-set folder="imaps://akinevz@gmail.com@imap.gmail.com/"
+# ── the default account (before any hook fires): primary-gmail ───────
+set folder="imaps://PRIMARY@gmail.example@imap.gmail.com/"
 set spoolfile="+INBOX"
 set record="+Sent Mail"			# Gmail files the sent copy itself —
 set copy=no			# keep no duplicate (matches himalaya)
 set postponed="+Drafts"
 set trash="+Trash"
-set smtp_url="smtps://akinevz@gmail.com@smtp.gmail.com:465/"
-set from="akinevz@gmail.com"
+set smtp_url="smtps://PRIMARY@gmail.example@smtp.gmail.com:465/"
+set from="PRIMARY@gmail.example"
 
 # ── account hooks: switching folders re-points the whole session ─────
 # Each matches the account's IMAP URL (user embedded — REQUIRED, both
 # Gmail accounts share a host) and sets everything the session needs.
 
-# akinevz@gmail.com — Gmail, OAUTHBEARER
-account-hook 'imaps://akinevz@gmail.com@.*' 'set \
-	imap_user=akinevz@gmail.com \
+# PRIMARY@gmail.example — Gmail, OAUTHBEARER
+account-hook 'imaps://PRIMARY@gmail.example@.*' 'set \
+	imap_user=PRIMARY@gmail.example \
 	imap_authenticators=oauthbearer \
 	smtp_authenticators=xoauth2 \
-	imap_oauth_refresh_command="oama access akinevz@gmail.com" \
-	smtp_oauth_refresh_command="oama access akinevz@gmail.com" \
-	folder="imaps://akinevz@gmail.com@imap.gmail.com/" \
-	smtp_url="smtps://akinevz@gmail.com@smtp.gmail.com:465/" \
+	imap_oauth_refresh_command="oama access PRIMARY@gmail.example" \
+	smtp_oauth_refresh_command="oama access PRIMARY@gmail.example" \
+	folder="imaps://PRIMARY@gmail.example@imap.gmail.com/" \
+	smtp_url="smtps://PRIMARY@gmail.example@smtp.gmail.com:465/" \
 	spoolfile="+INBOX" record="+Sent Mail" postponed="+Drafts" trash="+Trash" \
-	copy=no from="akinevz@gmail.com" '
+	copy=no from="PRIMARY@gmail.example" '
 
-# kirilos24@gmail.com — Gmail, OAUTHBEARER
-account-hook 'imaps://kirilos24@gmail.com@.*' 'set \
-	imap_user=kirilos24@gmail.com \
+# SECONDARY@gmail.example — Gmail, OAUTHBEARER
+account-hook 'imaps://SECONDARY@gmail.example@.*' 'set \
+	imap_user=SECONDARY@gmail.example \
 	imap_authenticators=oauthbearer \
 	smtp_authenticators=xoauth2 \
-	imap_oauth_refresh_command="oama access kirilos24@gmail.com" \
-	smtp_oauth_refresh_command="oama access kirilos24@gmail.com" \
-	folder="imaps://kirilos24@gmail.com@imap.gmail.com/" \
-	smtp_url="smtps://kirilos24@gmail.com@smtp.gmail.com:465/" \
+	imap_oauth_refresh_command="oama access SECONDARY@gmail.example" \
+	smtp_oauth_refresh_command="oama access SECONDARY@gmail.example" \
+	folder="imaps://SECONDARY@gmail.example@imap.gmail.com/" \
+	smtp_url="smtps://SECONDARY@gmail.example@smtp.gmail.com:465/" \
 	spoolfile="+INBOX" record="+Sent Mail" postponed="+Drafts" trash="+Trash" \
-	copy=no from="kirilos24@gmail.com" '
+	copy=no from="SECONDARY@gmail.example" '
 
-# DISABLED-OUTLOOK: # akinevz@outlook.com — Office 365, XOAUTH2, submission on 587
-# DISABLED-OUTLOOK: account-hook imaps://akinevz@outlook.com@.*
-# DISABLED-OUTLOOK: 	imap_user=akinevz@outlook.com \
-# DISABLED-OUTLOOK: 	imap_authenticators=xoauth2 \
-# DISABLED-OUTLOOK: 	smtp_authenticators=xoauth2 \
-# DISABLED-OUTLOOK: 	imap_oauth_refresh_command="oama access akinevz@outlook.com" \
-# DISABLED-OUTLOOK: 	smtp_oauth_refresh_command="oama access akinevz@outlook.com" \
-# DISABLED-OUTLOOK: 	folder="imaps://akinevz@outlook.com@outlook.office365.com/" \
-# DISABLED-OUTLOOK: 	smtp_url="smtp://akinevz@outlook.com@smtp.office365.com:587/" \
-# DISABLED-OUTLOOK: 	spoolfile="+INBOX" record="+Sent" postponed="+Drafts" trash="+Deleted" \
-# DISABLED-OUTLOOK: 	copy=yes from="akinevz@outlook.com" '
-# DISABLED-OUTLOOK: 
-# DISABLED-OUTLOOK: # ── mailboxes: what the sidebar lists (per account, `=`-prefixed to
+# PERSONAL@outlook.example — Office 365, XOAUTH2, submission on 587
+# (uncomment to enable; the live muttrc carries it DISABLED-OUTLOOK):
+# account-hook imaps://PERSONAL@outlook.example@.* 'set \
+# 	imap_user=PERSONAL@outlook.example \
+# 	imap_authenticators=xoauth2 \
+# 	smtp_authenticators=xoauth2 \
+# 	imap_oauth_refresh_command="oama access PERSONAL@outlook.example" \
+# 	smtp_oauth_refresh_command="oama access PERSONAL@outlook.example" \
+# 	folder="imaps://PERSONAL@outlook.example@outlook.office365.com/" \
+# 	smtp_url="smtp://PERSONAL@outlook.example@smtp.office365.com:587/" \
+# 	spoolfile="+INBOX" record="+Sent" postponed="+Drafts" trash="+Deleted" \
+# 	copy=yes from="PERSONAL@outlook.example" '
+
+# ── mailboxes: what the sidebar lists (per account, `=`-prefixed to
 # the account's $folder of the moment) ────────────────────────────────
 mailboxes +INBOX +Sent\ Mail +Drafts +Trash +Archive
-mailboxes imaps://akinevz@gmail.com@imap.gmail.com/INBOX imaps://akinevz@gmail.com@imap.gmail.com/Sent\ Mail
-mailboxes imaps://kirilos24@gmail.com@imap.gmail.com/INBOX imaps://kirilos24@gmail.com@imap.gmail.com/Sent\ Mail
-# DISABLED-OUTLOOK: mailboxes imaps://akinevz@outlook.com@outlook.office365.com/INBOX imaps://akinevz@outlook.com@outlook.office365.com/Sent
+mailboxes imaps://PRIMARY@gmail.example@imap.gmail.com/INBOX imaps://PRIMARY@gmail.example@imap.gmail.com/Sent\ Mail
+mailboxes imaps://SECONDARY@gmail.example@imap.gmail.com/INBOX imaps://SECONDARY@gmail.example@imap.gmail.com/Sent\ Mail
 
 # ── folder shortcuts: <tab> cycles accounts via the sidebar ──────────
-macro index,pager \ea "<change-folder>imaps://akinevz@gmail.com@imap.gmail.com/INBOX<enter>"
-macro index,pager \ec "<change-folder>imaps://kirilos24@gmail.com@imap.gmail.com/INBOX<enter>"
-# DISABLED-OUTLOOK: macro index,pager \ee "<change-folder>imaps://akinevz@outlook.com@outlook.office365.com/INBOX<enter>"
+macro index,pager \ea "<change-folder>imaps://PRIMARY@gmail.example@imap.gmail.com/INBOX<enter>"
+macro index,pager \ec "<change-folder>imaps://SECONDARY@gmail.example@imap.gmail.com/INBOX<enter>"
 
 # ── compose / sending ────────────────────────────────────────────────
 set use_from=yes
@@ -162,7 +167,7 @@ bind browser \Cf next-page
 bind browser \Cb previous-page
 
 bind alias j next-entry
-bind alias k previous-entry
+bind alias k next-entry
 bind alias l select-entry
 bind alias h exit
 

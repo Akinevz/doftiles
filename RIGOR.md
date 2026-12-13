@@ -189,3 +189,45 @@
       guard on kine fails `personal-packages` by design: it describes main.
       Work flows main -> kine only. Still personal on main: the mail identity
       (himalaya, mutt, oama) - needs templates filled by make configure.
+
+## scope: submodule pin / freshness / version flow (2026-12-13)
+## pairs
+- recorded pins <-> submodule checkouts (gitlink drift after a pulled
+  main records rewritten commits)
+- adapter freshness guards (mtime) <-> plumbing history rewrites
+  (identical content keeps mtimes; the guards read "up to date" over
+  stale content)
+- deployed artifact --version <-> the version manifest at the pin
+## invariants
+- a pull landing new pins re-anchors the checkouts; drift never
+  masquerades as uncommitted work blocking update
+- a moved checkout's tracked sources are touched, so the mtime guards
+  see moves that keep file content identical
+- stow-<pkg> FORCE=1 rebuilds through the adapter before relinking
+- a submodule version bump is part of the feature commit it marks
+## findings
+- [x] P1 | Makefile update | gitlink-only dirt made update skip the
+      snapshot that heals it (chicken-and-egg: three submodules sat on
+      rewritten-away pins after the 2026-12-13 squash and every pull
+      flow reported "uncommitted work") | guard: make (update
+      self-heals drift-only dirt; make re-anchor for the rest)
+- [x] P2 | Makefile stow-% | FORCE=1 advertised by the adapters did
+      nothing through the pattern verbs (stow never builds): a stale
+      polyframes artifact was relinked under a SUCCESS banner |
+      guard: make (stow-% FORCE=1 runs the package adapter build first)
+- [x] P3 | adapter freshness guards | a content-identical pin move
+      (plumbing rewrite) leaves src mtimes older than dist — "up to
+      date" over stale content; the deployed polyframes binary
+      predated its pin by two days | guard: make (update /
+      ff-to-development touch moved checkouts' tracked sources)
+- [x] P4 | polyframes package.json | the v2.6.1 bump was clobbered
+      away in the "dependencies" squash — the deployed binary reported
+      v2.6.0 over v2.6.1 content | guard: doctrine (the bump rides the
+      feature commit; the marker re-recorded on top as c3213c9,
+      history extended not rewritten)
+## notes
+- make update from a mirror/worktree checkout (~/development/system)
+  used to die mid-flow at the on-deploy anchor check AFTER its useful
+  snapshot work; the build+stow now gate to the anchor (doftiles.conf
+  DOTS) and point there. Recorded as doctrine, not a finding: the
+  anchor split is by design (RIGOR.md layout, 2026-12-07).

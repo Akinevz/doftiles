@@ -49,8 +49,12 @@ Every manifest is ONE file (stows, wm, system, services):
 - **The update flow**: `make update` fetches, then mainline
   fast-forward (or rebase on a leftover working branch).
 - **Two receive flows (2026-12)**: `make update` = SNAPSHOT (recorded
-  gitlinks). `make ff-to-development` = BLEEDING EDGE (branch tips,
-  commits local changes, never pushes).
+  gitlinks; self-heals GITLINK DRIFT — checkouts sitting off their
+  pins with no local work — and gates its build+stow to the ANCHOR
+  checkout, `doftiles.conf` DOTS). `make ff-to-development` =
+  BLEEDING EDGE (branch tips, commits local changes, never pushes;
+  touches moved submodule sources so the mtime freshness guards see
+  plumbing moves).
 
 Layer contents:
 - stows — package list; `WM_PACKAGES` walks it
@@ -71,10 +75,11 @@ Layer contents:
 - `make install` — on-deploy + configure gate + preserve + packages install + status. Safe headless: `make bootstrap toolchain install YES=1`.
 - `make add-packages` — wm-manifest binary walk: verify + install missing (`YES=1` = no confirmations).
 - `make all` / `stow` / `wm` / `restow` — same recipe: restow WM_PACKAGES.
-- `make stow-<pkg>` / `unstow-<pkg>` / `depends-<pkg>` — single package through on-deploy.
+- `make stow-<pkg>` / `unstow-<pkg>` / `depends-<pkg>` — single package through on-deploy (`stow-<pkg> FORCE=1` runs the package adapter build first — stow alone only relinks).
 - `make unstow` / `clean` — drop WM_PACKAGES links.
-- `make update` — SYNC-AND-DEPLOY: plain git (fetch + ff), submodules to recorded gitlinks, full build+install if anything moved.
-- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. `DEPLOY=0` skips build.
+- `make update` — SYNC-AND-DEPLOY: plain git (fetch + ff), submodules to recorded gitlinks, full build+install if anything moved. GITLINK DRIFT (checkouts off their pins with no local work) self-heals; real dirt keeps the skip. The build+install run only in the ANCHOR checkout (`doftiles.conf` DOTS) — a mirror/worktree checkout snapshots and points there.
+- `make re-anchor` — move every drifted submodule checkout onto its recorded pin; refuses a checkout carrying dirty files or unpushed commits (moving it would strand the work under the detached HEAD).
+- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. `DEPLOY=0` skips build. Touches moved submodule sources (mtime guards cannot see plumbing moves — identical content keeps mtimes).
 - `make commit` — DEPRECATED (see origin-sync routing rule).
 - `make force-upgrade` — fetch + ff + submodule re-anchor + healing clean + rebuild + configure gate + stow.
 - `make livereload` — check gate + restow units + daemon-reload + per-unit reload.
@@ -91,7 +96,11 @@ contract consumed by `on-deploy managed <pkg>`. Artifacts land in
 
 **Freshness guards**: expensive steps skip when up to date. `FORCE=1`
 forces them all. Wall-clock: `make install` 35.7→10.3s, `make status`
-13.3→3.1s.
+13.3→3.1s. Caveat (2026-12-13): the guards are mtime-based — a
+plumbing move (recorded-pin re-anchor, content-identical history
+rewrite) keeps mtimes and reads "up to date" over stale content. The
+receive flows touch moved checkouts' tracked sources after every
+snapshot; a manual rewrite outside those flows needs `FORCE=1`.
 
 ## Deployment doctrine
 
@@ -186,10 +195,10 @@ NOT stowed, NOT tracked by dots git, never enters any deploy flow.
 5. **herbst autostart uses `hsetroot`** (not `xsetroot`).
 6. **Rofi dmenu gotchas**: icon placeholders need `element-icon { size: 0; }`; pango markup unreliable in dmenu mode.
 7. **herbstutil is a real global npm package**. Trust policy: `bun pm trust -g herbstutil bun`.
-8. **Submodules track upstream branches** (.gitmodules `branch = main`). Routine flows use RECORDED commits; only `ff-to-development` follows branch tips.
+8. **Submodules track upstream branches** (.gitmodules `branch = main`). Routine flows use RECORDED commits; only `ff-to-development` follows branch tips. After any history rewrite, check the checkout sits on the pin and the version manifest survived.
 9. **polyframes owns the rofi menus** (tags, hidden, windows, launch, switcher-menu, window-menu).
 10. **`herbctl once`** = typed one-shot `hc rule once`; at least one criterion required. Use `--cmd '<string>'` for flag-like tokens.
-11. **Submodule versioning**: don't burn the minor on small patches. Minor = real features; patch = tweaks.
+11. **Submodule versioning**: don't burn the minor on small patches. Minor = real features; patch = tweaks. The bump RIDES the feature commit — a follow-up bump is the first thing a squash/clobber rewrite strips (polyframes 2026-12-13: the "dependencies" squash shipped v2.6.1 content under a 2.6.0 manifest).
 12. **Live tests — probe-tag pattern**: `HERBCTL_LIVE_TESTS=1`; throwaway probe tag with `merge_tag` in afterAll only; orchestrator brought over and floated; loss has four event-driven states (staleness, death, abandonment, drop).
 
 ## Quick verification workflow

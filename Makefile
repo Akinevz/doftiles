@@ -666,11 +666,15 @@ TOUCH_MOVED = sub_after=$$(git submodule status 2>/dev/null | grep -v '^-' | cut
 # update's build+install there would die mid-flow AFTER doing its
 # useful snapshot work. Parse-time gate below: on the anchor (or with
 # no conf record) the build runs as before; elsewhere update snapshots
-# and points at the anchor.
+# and points at the anchor. The closing stow FORCE=1 (2026-12-13) is
+# the "stowed binaries are only as fresh as the last stow" rule made
+# automatic: the adapters' freshness guards re-decide per package, so
+# the FORCE costs nothing when nothing moved, and the skipped binary
+# walk of a nothing-moved run can no longer hide a missing requirement.
 DOTS_ANCHOR := $(shell [ -f "$(HOME)/.config/doftiles.conf" ] && . "$(HOME)/.config/doftiles.conf" 2>/dev/null && echo "$$DOTS")
 ifeq ($(CURDIR),$(abspath $(DOTS_ANCHOR)))
-UPDATE_BUILD_FULL = $(SELF) depends SYNC=0; $(SELF) install YES=$(YES)
-UPDATE_BUILD_ONLY = $(SELF) depends SYNC=0
+UPDATE_BUILD_FULL = $(SELF) depends SYNC=0; $(SELF) install YES=$(YES); $(SELF) stow FORCE=1
+UPDATE_BUILD_ONLY = $(SELF) depends SYNC=0; $(SELF) stow FORCE=1
 else
 UPDATE_BUILD_FULL = echo "update: this checkout is not the deployment anchor (recorded: $(DOTS_ANCHOR)) — the snapshot ran; the build+stow belongs there: (cd $(DOTS_ANCHOR) && make update)"
 UPDATE_BUILD_ONLY = $(UPDATE_BUILD_FULL)

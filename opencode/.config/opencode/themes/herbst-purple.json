@@ -10,7 +10,7 @@
     "herbst-border": "#666666",
     "herbst-border-dark": "#333333",
     "herbst-urgent": "#feef69",
-    "herbst-success": "#00AA00",
+    "herbst-success": "#2C001E",
     "herbst-error": "#FF6600"
   },
   "theme": {
@@ -123,7 +123,7 @@
       "light": "#ffe8e8"
     },
     "markdownText": {
-      "dark": "herbst-sec",
+      "dark": "#eeeeee",
       "light": "herbst-sec-dark"
     },
     "markdownHeading": {
@@ -139,8 +139,8 @@
       "light": "herbst-sec"
     },
     "markdownCode": {
-      "dark": "herbst-accent",
-      "light": "herbst-sec"
+      "dark": "#f6efab",
+      "light": "#991100"
     },
     "markdownBlockQuote": {
       "dark": "#222222",

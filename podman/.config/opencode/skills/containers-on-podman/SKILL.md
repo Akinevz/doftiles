@@ -36,6 +36,13 @@ run the real `/usr/bin/podman`.
    on a path `wslpath -w` can translate. A Dockerfile piped on stdin
    (`-f -`) is not supported on the Windows route.
 4. Knobs: `PODMAN_WIN_BUILD=0` forces a local build under WSL.
+   Under rootless podman, `run`/`create` get `--userns=keep-id` inserted:
+   the container runs AS THE HOST USER, so files it writes into a bind
+   mount belong to the host user (a root-in-container write or a chown to
+   a fixed uid would otherwise land in the subordinate range, e.g.
+   166535, and the host user cannot overwrite them). A container step
+   that needs root inside opts out with `PODMAN_WRAPPER_KEEP_ID=0` (or
+   its own `--userns=…`) — and must then hand files back as uid 0.
 5. Image copies are as large as the image: a multi-GB image adds a
    `save | load` pass to every build. Say so when a build is slow.
 6. If `/usr/bin/podman` is missing, the wrapper exits 127: `podman` is a

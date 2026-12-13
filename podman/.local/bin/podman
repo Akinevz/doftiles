@@ -25,6 +25,10 @@
 #   - PODMAN_WIN_BUILD is not 0   (PODMAN_WIN_BUILD=0 forces a local build)
 # Any other build (no tag, PODMAN_WIN_BUILD=0, not WSL) runs locally.
 #
+# `run`/`create` under rootless podman get `--userns=keep-id` inserted,
+# so files a container writes into a bind mount belong to the host user
+# (see the block at the bottom).
+#
 # Limits: the build CONTEXT is the last argument (or `.`); a Dockerfile
 # piped on stdin (`-f -`) is not supported on the Windows route.
 
@@ -80,6 +84,29 @@ if [ "${1:-}" = "build" ] && [ "${PODMAN_WIN_BUILD:-1}" != "0" ] && wsl && comma
         fi
     fi
     echo "$NAME: building locally (no -t/--tag, or no WSL path for the context)" >&2
+fi
+
+# ── run/create: the container runs AS THE CALLING USER under rootless ──
+# podman (`--userns=keep-id`): uid 0 inside a rootless container is the
+# host user, every other uid maps into the subordinate range — so a
+# root-in-container process that writes into a bind mount, or chowns its
+# output to a fixed uid, leaves files the host user cannot overwrite or
+# delete (166535:166535). With keep-id the container user IS the host
+# uid: whatever it writes into a mount is the host user's. Skipped when
+# the caller passes its own --userns, when the store is not rootless, or
+# with PODMAN_WRAPPER_KEEP_ID=0. COST: the process is no longer root
+# inside — a container step that needs root (package installs, writes to
+# system paths) must opt out with PODMAN_WRAPPER_KEEP_ID=0.
+if [ "${1:-}" = "run" ] || [ "${1:-}" = "create" ]; then
+    if [ "${PODMAN_WRAPPER_KEEP_ID:-1}" != "0" ] && [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock" ]; then
+        keep=1
+        for a in "$@"; do
+            case "$a" in
+                --userns | --userns=*) keep=0 ;;
+            esac
+        done
+        [ "$keep" = 1 ] && set -- "$1" --userns=keep-id "${@:2}"
+    fi
 fi
 
 # ── everything else: the real binary ───────────────────────────────────

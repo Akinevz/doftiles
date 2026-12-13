@@ -94,7 +94,7 @@ DEPS_MAKEFILE = -C $(CURDIR)/$(1) --no-print-directory -f \
 	install all stow wm bashrc \
 	restow unstow clean status services-check services-start \
 	services-stop services-headless services-headless-drop \
-	restart update ff-to-development describe help add-packages
+	restart update re-anchor ff-to-development describe help add-packages
 
 # ── depends ────────────────────────────────────────────────────────────
 # PHASE 1 of the bootstrap: submodules at their tracked-branch tips
@@ -246,7 +246,8 @@ help:
 	@echo "  restow     stow the wm.depends stack (the same recipe, restowed)"
 	@echo "  bashrc     idempotent append: ~/.bashrc sources ~/.bashrcx"
 	@echo "  build      compile the binary-deployed submodules from source"
-	@echo "  stow-<pkg>  ONE package: on-deploy stow --only"
+	@echo "  stow-<pkg>  ONE package: on-deploy stow --only (FORCE=1:"
+	@echo "      the adapter build first — stow alone only relinks)"
 	@echo "  unstow-<pkg>  ONE package: on-deploy unstow --only"
 	@echo "  depends-<pkg>  ONE submodule: toolchain check + scoped walk"
 	@echo "  sources-<pkg>  open a focused terminal in the package's sources:"
@@ -255,6 +256,11 @@ help:
 	@echo "  clean      drop the wm.depends stack's links"
 	@echo "  update     sync-and-deploy: fetch + fast-forward to the"
 	@echo "      origin tip, submodule sync, build+install — never commits"
+	@echo "      (self-heals gitlink drift — see re-anchor; the build+stow"
+	@echo "      run only in the anchor checkout, doftiles.conf DOTS)"
+	@echo "  re-anchor  move every drifted submodule checkout onto its"
+	@echo "      recorded pin (the recorded-gitlink snapshot); refuses a"
+	@echo "      checkout carrying dirty files or unpushed commits"
 	@echo "  ff-to-development  developer flow: commit the local changes"
 	@echo "      (dots + submodules), rebase onto origin/main + each"
 	@echo "      submodule's tip, record the pins — never pushes;"
@@ -431,14 +437,28 @@ build: on-deploy
 # unstow-herbctl...): each routes the package through on-deploy. NOTE
 # the pattern verbs do NOT pull in the on-deploy build — composition
 # with a fresh binary is explicit (the on-deploy target = adapter
-# build + stow-depends). The binary is resolved THROUGH the home link
-# first, ELSE the package artifact directly: on a fresh clone (the
-# force-upgrade flow) the ~/.local/bin link does not exist yet because
-# the on-deploy package was never stowed — the chicken-and-egg break.
+# build + stow-depends). EXCEPT FORCE=1: the adapters advertise
+# "FORCE=1 to rebuild" in their freshness guards, but the stow verb
+# never builds — a stale artifact was relinked under a SUCCESS banner
+# (polyframes v2.6.0 over v2.6.1 content, 2026-12-13). With FORCE=1 a
+# package owning an adapter Makefile (.local/share/depends/<pkg>) is
+# built through it first; adapter-less stow packages just stow. The
+# binary is resolved THROUGH the home link first, ELSE the package
+# artifact directly: on a fresh clone (the force-upgrade flow) the
+# ~/.local/bin link does not exist yet because the on-deploy package
+# was never stowed — the chicken-and-egg break.
 ONDEPLOY_RUN := $(shell if [ -x "$(ONDEPLOY_BIN)" ]; then echo $(ONDEPLOY_BIN); else echo $(CURDIR)/on-deploy/.local/bin/on-deploy; fi)
 
 stow-%:
-	@$(TIMEOUT_CMD) $(ONDEPLOY_RUN) stow --only "$*"
+	@if [ "$(FORCE)" = "1" ] && [ -f "$(CURDIR)/$*/.local/share/depends/$*/Makefile" ]; then \
+		if [ -z "$(DOTS_ANCHOR)" ] || [ "$(abspath $(DOTS_ANCHOR))" = "$(CURDIR)" ]; then \
+			echo "stow-$*: FORCE=1 — the adapter build first (stow alone only relinks)"; \
+			$(MAKE) -C "$(CURDIR)/$*" --no-print-directory -f ".local/share/depends/$*/Makefile" build FORCE=1 || exit 1; \
+		else \
+			echo "stow-$*: FORCE=1 skipped — this checkout is not the deployment anchor (recorded: $(DOTS_ANCHOR)); the adapter build+link belong there"; \
+		fi; \
+	fi; \
+	$(TIMEOUT_CMD) $(ONDEPLOY_RUN) stow --only "$*"
 
 unstow-%:
 	@$(TIMEOUT_CMD) $(ONDEPLOY_RUN) unstow --only "$*"
@@ -610,6 +630,52 @@ SUB_DIRTY := $(strip $(foreach s,$(DEPS_SUBMODULES) on-deploy/.local/share/on-de
 RESIDUAL_SUBMODULES := $(filter-out $(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy,$(shell git config --file $(CURDIR)/.gitmodules --list 2>/dev/null | grep -F '.path=' | cut -d= -f2))
 RES_SUB_DIRTY := $(strip $(foreach s,$(RESIDUAL_SUBMODULES),$(shell test -d "$(s)" && git -C "$(s)" status --porcelain --untracked-files=no 2>/dev/null | head -1)$(shell test -d "$(s)" && git -C "$(s)" log --branches --not --remotes --oneline 2>/dev/null | head -1)))
 
+# GITLINK DRIFT vs REAL DIRT (2026-12-13): SUB_DIRTY/RES_SUB_DIRTY are
+# deliberately coarse — they block the submodule dances whenever a
+# checkout holds ANY local state. But a checkout can sit off its
+# recorded pin with NO local work at all (the pin moved under it: a
+# pulled main recording rewritten commits, a content-identical rebase
+# whose tree the checkout already carried). That state is GITLINK
+# DRIFT — it LOOKS like uncommitted work in git status, blocks every
+# pull flow, and is exactly what the recorded-gitlink snapshot heals.
+# The drift-only condition below re-arms the snapshot over it; real
+# dirt (dirty submodule files, unpushed submodule commits, dots-tree
+# changes outside the gitlinks) still blocks, naming the re-anchor
+# escape hatch. SUB_WT_DIRTY never clobbers: `git submodule update`
+# refuses a checkout whose conflicting local files would be lost.
+SUB_PATHS := $(shell git config --file $(CURDIR)/.gitmodules --list 2>/dev/null | grep -F '.path=' | cut -d= -f2)
+GITLINK_DRIFT := $(strip $(shell git submodule status 2>/dev/null | grep '^+' | cut -d' ' -f2))
+TREE_DIRTY_NOSUB := $(strip $(shell git status --porcelain --untracked-files=no -- . $(foreach p,$(SUB_PATHS),":(exclude)$(p)") 2>/dev/null | head -1))
+SUB_DIRTY_NAMES := $(strip $(foreach s,$(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy $(RESIDUAL_SUBMODULES),$(if $(shell test -d "$(s)" && git -C "$(s)" status --porcelain --untracked-files=no 2>/dev/null | head -1)$(shell test -d "$(s)" && git -C "$(s)" log --branches --not --remotes --oneline 2>/dev/null | head -1),$(s))))
+
+# TOUCH_MOVED — after a submodule snapshot, touch the tracked files of
+# every submodule whose checkout sha moved. Plumbing moves (recorded-pin
+# re-anchors, content-identical history rewrites) keep file mtimes —
+# git rewrites nothing when content matches — and the adapters'
+# freshness guards are mtime-based, so a moved checkout would deploy
+# stale until a manual FORCE=1. Requires sub_before captured before the
+# move (same pipeline, see update / re-anchor / ff-to-development).
+TOUCH_MOVED = sub_after=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
+	moved=$$(printf '%s\n' "$$sub_after" | grep -vxF -- "$$sub_before" | cut -d' ' -f2); \
+	for s in $$moved; do echo "touch: $$s — the checkout moved (plumbing keeps mtimes; the freshness guards are mtime-based)"; (cd "$$s" && git ls-files -z 2>/dev/null | xargs -0 -r touch --) 2>/dev/null || true; done; \
+
+# DOTS_ANCHOR — the recorded install location (doftiles.conf DOTS, the
+# one special record): the checkout the on-deploy build+stow steps
+# belong to. A mirror/worktree checkout (e.g. the main worktree) is NOT
+# the anchor: on-deploy refuses it with "must run inside <anchor>", so
+# update's build+install there would die mid-flow AFTER doing its
+# useful snapshot work. Parse-time gate below: on the anchor (or with
+# no conf record) the build runs as before; elsewhere update snapshots
+# and points at the anchor.
+DOTS_ANCHOR := $(shell [ -f "$(HOME)/.config/doftiles.conf" ] && . "$(HOME)/.config/doftiles.conf" 2>/dev/null && echo "$$DOTS")
+ifeq ($(CURDIR),$(abspath $(DOTS_ANCHOR)))
+UPDATE_BUILD_FULL = $(SELF) depends SYNC=0; $(SELF) install YES=$(YES)
+UPDATE_BUILD_ONLY = $(SELF) depends SYNC=0
+else
+UPDATE_BUILD_FULL = echo "update: this checkout is not the deployment anchor (recorded: $(DOTS_ANCHOR)) — the snapshot ran; the build+stow belongs there: (cd $(DOTS_ANCHOR) && make update)"
+UPDATE_BUILD_ONLY = $(UPDATE_BUILD_FULL)
+endif
+
 # update — the SYNC-AND-DEPLOY flow (2026-12): the sync phase is PLAIN
 # GIT (the origin-sync routing rule, 2026-11-28): USER_BRANCH_FLOW —
 # fetch, then the mainline fast-forward (a leftover working branch
@@ -629,23 +695,64 @@ RES_SUB_DIRTY := $(strip $(foreach s,$(RESIDUAL_SUBMODULES),$(shell test -d "$(s
 update:
 	@head_before=$$(git rev-parse HEAD); \
 	$(USER_BRANCH_FLOW); \
+	sub_before=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
 	if [ -n "$(TREE_DIRTY)$(SUB_DIRTY)" ] || [ -n "$(RES_SUB_DIRTY)" ]; then \
-		echo "update: local uncommitted/unpushed changes — the submodules are left as-is"; \
+		if [ -z "$(TREE_DIRTY_NOSUB)$(SUB_DIRTY)$(RES_SUB_DIRTY)" ] && [ -n "$(GITLINK_DRIFT)" ]; then \
+			echo "update: gitlink drift only — $(words $(GITLINK_DRIFT)) submodule(s) off the recorded pins ($(GITLINK_DRIFT)) — the recorded-gitlink snapshot heals this"; \
+			git submodule sync; \
+			git submodule update --init; \
+			$(TOUCH_MOVED) \
+			still=$$(git submodule status 2>/dev/null | grep '^+' | cut -d' ' -f2 | tr '\n' ' '); \
+			[ -z "$$still" ] || { echo "update: still off-pin after the snapshot: $$still — a recorded pin may not exist in its submodule's remote (a dangling sha: re-record the real tip, e.g. make ff-to-development) — the deploy stops here" >&2; exit 1; }; \
+		else \
+			echo "update: local uncommitted/unpushed changes — the submodules are left as-is (off-pin checkouts with real work: commit/push or record the pins with make ff-to-development; gitlink drift alone: make re-anchor)"; \
+		fi; \
 	else \
 		echo "update: submodules — sync + update to the recorded gitlinks (the origin snapshot)"; \
 		git submodule sync; \
 		git submodule update --init; \
+		$(TOUCH_MOVED) \
 	fi; \
 	if [ "$$(git rev-parse HEAD)" != "$$head_before" ]; then \
 		echo "update: state moved — rebuild/redeploy"; \
-		$(SELF) depends SYNC=0; \
-		$(SELF) install YES=$(YES); \
+		$(UPDATE_BUILD_FULL); \
 	else \
 		echo "update: nothing moved — the submodule build only"; \
-		$(SELF) depends SYNC=0; \
+		$(UPDATE_BUILD_ONLY); \
 	fi; \
 	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --check || $(SELF) bun FORCE=$(FORCE); \
 	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --check || $(SELF) rustup FORCE=$(FORCE)
+
+# re-anchor — heal GITLINK DRIFT deliberately: move every submodule
+# checkout onto its RECORDED gitlink (the recorded-gitlink snapshot the
+# update flow runs). For the case update's drift-heal refuses: real
+# work elsewhere in the tree, or the operator wants the re-anchor alone.
+# A checkout carrying dirty files or UNPUSHED commits is REFUSED —
+# moving it would strand that work under the detached HEAD the snapshot
+# leaves (ff-to-development's checkout -B would then orphan it):
+# commit or push there first, or record the pins. Moved checkouts'
+# sources are touched so the adapters' mtime freshness guards see it.
+re-anchor:
+	@if [ -n "$(SUB_DIRTY_NAMES)" ]; then \
+		echo "re-anchor: refused — submodule checkout(s) carry dirty files or unpushed commits: $(SUB_DIRTY_NAMES)"; \
+		echo "re-anchor: commit/push there first, or record the pins (make ff-to-development)"; \
+		exit 2; \
+	fi; \
+	if [ -z "$(GITLINK_DRIFT)" ]; then \
+		echo "re-anchor: no gitlink drift — every checkout sits on its recorded pin"; \
+	else \
+		echo "re-anchor: $(words $(GITLINK_DRIFT)) submodule(s) off the recorded pins: $(GITLINK_DRIFT)"; \
+		sub_before=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
+		git submodule sync; \
+		git submodule update --init; \
+		$(TOUCH_MOVED) \
+		drift_left=$$(git submodule status 2>/dev/null | grep '^+' | cut -d' ' -f2 | tr '\n' ' '); \
+		if [ -n "$$drift_left" ]; then \
+			echo "re-anchor: still off-pin (a checkout refused the move — resolve inside it): $$drift_left"; \
+		else \
+			echo "re-anchor: every checkout sits on its recorded pin"; \
+		fi; \
+	fi
 
 # ff-to-development — the DEVELOPER flow (the counterpart of update):
 # receive the bleeding edge of every repo and leave the tree READY TO
@@ -686,6 +793,7 @@ ff-to-development:
 	git diff --cached --quiet || { git commit -q -m "dots: local changes (ff-to-development)"; echo "ff-to-development: committed the local changes in dots"; }; \
 	echo "ff-to-development: rebasing $$cur onto origin/main"; \
 	git rebase origin/main; \
+	sub_before=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
 	git submodule sync; \
 	git submodule update --init; \
 	git submodule foreach --quiet ' \
@@ -714,6 +822,7 @@ ff-to-development:
 		fi; true'; \
 	git add -- $$(git submodule foreach --quiet 'echo $$sm_path' | grep -v '^Entering\|^path='); \
 	git diff --cached --quiet || { git commit -q -m "pins: submodules at their origin tips (ff-to-development)"; echo "ff-to-development: recorded the new submodule commits"; }; \
+	$(TOUCH_MOVED) \
 	echo "ff-to-development: $$cur is ready — review, then: git push -u origin $$cur  (merge request against main)"; \
 	if [ "$(DEPLOY)" != "0" ]; then $(SELF) stow SYNC=0; fi
 

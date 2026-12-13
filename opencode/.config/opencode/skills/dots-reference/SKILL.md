@@ -85,7 +85,7 @@ Layer contents:
 - `make unstow` / `clean` — drop WM_PACKAGES links.
 - `make update` — SYNC-AND-DEPLOY: plain git (fetch + ff), submodules to recorded gitlinks, full build+install if anything moved. GITLINK DRIFT (checkouts off their pins with no local work) self-heals; real dirt keeps the skip. The build+install run only in the ANCHOR checkout (`doftiles.conf` DOTS) — a mirror/worktree checkout snapshots and points there.
 - `make re-anchor` — move every drifted submodule checkout onto its recorded pin; refuses a checkout carrying dirty files or unpushed commits (moving it would strand the work under the detached HEAD).
-- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. `DEPLOY=0` skips build. Touches moved submodule sources (mtime guards cannot see plumbing moves — identical content keeps mtimes).
+- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. Sweep commit messages come from the describe prompt (DESCRIBE_RUN); the fixed "dots: local changes (ff-to-development)" text is the fallback (opencode missing/failing, DESCRIBE=0). `DEPLOY=0` skips build. Touches moved submodule sources (mtime guards cannot see plumbing moves — identical content keeps mtimes).
 - `make commit` — DEPRECATED (see origin-sync routing rule).
 - `make force-upgrade` — fetch + ff + submodule re-anchor + healing clean + rebuild + configure gate + stow.
 - `make livereload` — check gate + restow units + daemon-reload + per-unit reload.

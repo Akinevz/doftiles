@@ -152,8 +152,11 @@ tree stays clean, and `git status` tells the truth.
 
 `make update` leaves the submodules untouched (and says so) while
 anything is uncommitted or unpushed — commit it, or let
-`make ff-to-development` commit it for you. `DEPLOY=0` skips the
-closing build+stow of `ff-to-development`.
+`make ff-to-development` commit it for you. The sweep commits get their
+messages from the `make describe` prompt (opencode): the staged diff
+decides the wording, a describe failure falls back to the fixed text,
+and `DESCRIBE=0` forces the fallback. `DEPLOY=0` skips the closing
+build+stow of `ff-to-development`.
 
 ### The verbs
 
@@ -164,7 +167,7 @@ closing build+stow of `ff-to-development`.
 | `toolchain`      | `on-deploy toolchain --bun` — the language toolchains the per-package Makefiles build with (`YES=1` runs non-interactively; `on-deploy toolchain --check` fails fast, installing nothing) |
 | `install` / `wm` / `all` | configure, conflict-safe restow (`preserve --only $(stow.depends)`), the per-package rules, and `stow -R` of the `stow.depends` stack |
 | `update`         | the snapshot: fetch, rebase the user branch onto `origin/main` (or fast-forward main), every submodule at its recorded commit, then build + install |
-| `ff-to-development` | the bleeding edge: commit the local changes (dots + submodules), rebase onto `origin/main` and each submodule's branch tip, record the pins, build + stow — never pushes (`DEPLOY=0` skips the build) |
+| `ff-to-development` | the bleeding edge: commit the local changes (dots + submodules; each sweep message written by the `make describe` prompt, fixed text on failure or `DESCRIBE=0`), rebase onto `origin/main` and each submodule's branch tip, record the pins, build + stow — never pushes (`DEPLOY=0` skips the build) |
 | `services-*`     | `services.depends` unit control via `on-deploy services` (`check`/`start`/`stop`/`restart`; non-interactive runs require `YES=1`) |
 | `status`         | the `check` + `services status` + credentials reminder                                       |
 

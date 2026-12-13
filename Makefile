@@ -52,8 +52,9 @@ F := $(if $(filter 1,$(FORCE)),-f,)
 # TIMEOUT=<seconds> — the agentic-run knob: caps EACH on-deploy
 # sub-invocation (never the overall recipe) so a stalled/never-
 # terminating deploy step (a hung package walk, a wedged configure)
-# fails loudly instead of eating the session. Unset/empty = no cap.
-# Usage: make install YES=1 TIMEOUT=300
+# fails loudly instead of eating the session. The describe model call
+# (make describe + the ff-to-development sweep messages) rides the
+# same cap. Unset/empty = no cap. Usage: make install YES=1 TIMEOUT=300
 TIMEOUT ?=
 TIMEOUT_CMD := $(if $(TIMEOUT),timeout $(TIMEOUT),)
 
@@ -776,6 +777,14 @@ re-anchor:
 #      "pins:" commit, so the branch describes the exact snapshot
 #   6. build + stow from the rebased checkouts (SYNC=0: nothing is
 #      moved or reset under the local work)
+# The sweep commit messages (steps 2 + 4) are written by the make
+# describe prompt (DESCRIBE_RUN, one opencode call per sweep — dots +
+# each dirty submodule): the staged diff decides the wording, so a bare
+# bun.lock sibling bump reads as the dependency bump it is and real
+# work reads like the operator wrote it. The fixed "dots: local changes
+# (ff-to-development)" text is the FALLBACK (opencode missing/failing,
+# TIMEOUT=<s> caps the call, DESCRIBE=0 forces the fallback): a
+# describe failure never blocks the flow.
 ff-to-development:
 	@set -e; \
 	user=$$(id -un); \
@@ -794,7 +803,18 @@ ff-to-development:
 	for f in $$(git ls-files -o --exclude-standard); do \
 		[ -e "$$f/.git" ] || git add -- "$$f"; \
 	done; \
-	git diff --cached --quiet || { git commit -q -m "dots: local changes (ff-to-development)"; echo "ff-to-development: committed the local changes in dots"; }; \
+	if ! git diff --cached --quiet; then \
+		msg=; \
+		if [ "$(DESCRIBE)" != "0" ]; then \
+			msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
+		fi; \
+		git commit -q -m "$${msg:-dots: local changes (ff-to-development)}"; \
+		if [ -n "$$msg" ]; then \
+			echo "ff-to-development: committed the local changes in dots (message via describe)"; \
+		else \
+			echo "ff-to-development: committed the local changes in dots (fallback message)"; \
+		fi; \
+	fi; \
 	echo "ff-to-development: rebasing $$cur onto origin/main"; \
 	git rebase origin/main; \
 	sub_before=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
@@ -810,8 +830,16 @@ ff-to-development:
 			git add -u; \
 			tb=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null); \
 			if [ -z "$$tb" ]; then tb="local/$$(git rev-parse --short HEAD)"; git checkout -q -b "$$tb"; fi; \
-			git commit -q -m "dots: local changes (ff-to-development)" \
-				&& echo "ff-to-development: committed the local changes in $$sm_path (on $$tb)"; \
+			msg=; \
+			if [ "$(DESCRIBE)" != "0" ]; then \
+				msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
+			fi; \
+			git commit -q -m "$${msg:-dots: local changes (ff-to-development)}" \
+				&& { if [ -n "$$msg" ]; then \
+					echo "ff-to-development: committed the local changes in $$sm_path (on $$tb; message via describe)"; \
+				else \
+					echo "ff-to-development: committed the local changes in $$sm_path (on $$tb; fallback message)"; \
+				fi; }; \
 		fi; \
 		git checkout -q -B "$$b" || { echo "ff-to-development: cannot attach $$sm_path to $$b — left as-is" >&2; exit 1; }; \
 		case "$$tb" in local/*) git branch -q -D "$$tb" 2>/dev/null || true;; esac; \
@@ -837,14 +865,32 @@ ff-to-development:
 #   git add -p ...; make describe; git commit; git push -u origin <branch>
 # Nothing staged = exit 2 (the diff is the whole input). The diff is
 # capped (DESCRIBE_BYTES, default 60000) so a huge staging set still
-# fits one prompt; the model is the opencode default (MODEL=...).
+# fits one prompt; the reply is capped (DESCRIBE_MSG_BYTES, default
+# 4096); the model is the opencode default (MODEL=...).
 DESCRIBE_BYTES ?= 60000
+DESCRIBE_MSG_BYTES ?= 4096
+
+# DESCRIBE_RUN — the ONE opencode commit-message call, shared by the
+# describe verb and ff-to-development: the sweep commits the flow makes
+# on the operator's behalf (dots + every submodule) are worded by the
+# same prompt, so a flow-generated message and an operator-generated
+# one follow the same shape. Prints the proposed message to stdout;
+# the caller owns the staging, the capture and the fallback message.
+# The reply is fence-stripped (a model that ignores the no-fences
+# instruction must not hand the commit a "```" summary line); the
+# backtick is BUILT at run time (printf octal) — kept free of single
+# quotes, apostrophes and literal backticks: ff-to-development bakes
+# the expansion verbatim into the single-quoted `git submodule foreach`
+# script, and the dots recipe has no quoted sanctuary for a backtick.
+DESCRIBE_RUN = $(TIMEOUT_CMD) opencode run --agent explore $(if $(MODEL),--model $(MODEL),) \
+	"You are writing a git commit message. Below is the staged diff of the repository at $$(git rev-parse --show-toplevel). Reply with ONLY the commit message: a summary line of at most 72 characters in the imperative mood, then, only if the change needs it, a blank line and a short body explaining what changed and why. No markdown code fences, no preamble, no explanation of your process. If the diff is truncated, describe what is shown." \
+	"STAGED DIFF:" "$$(git diff --cached | head -c $(DESCRIBE_BYTES))" \
+	| grep -v "^$$(printf "\140\140\140")"
+
 describe:
 	@git diff --cached --quiet && { \
 		echo "describe: nothing staged — stage the changes first (git add -p)" >&2; exit 2; }; \
-	opencode run --agent explore "$(if $(MODEL),--model $(MODEL),)" \
-		"You are writing a git commit message. Below is the staged diff of the repository '$$(git rev-parse --show-toplevel)'. Reply with ONLY the commit message: a summary line of at most 72 characters in the imperative mood, then, only if the change needs it, a blank line and a short body explaining what changed and why. No markdown code fences, no preamble, no explanation of your process. If the diff is truncated, describe what is shown." \
-		"STAGED DIFF:" "$$(git diff --cached | head -c $(DESCRIBE_BYTES))"
+	$(DESCRIBE_RUN) | head -c $(DESCRIBE_MSG_BYTES)
 
 # commit — the push-side delegate: on-deploy contribute (DEPRECATED by
 # the origin-sync routing rule — plain git is the routing until its

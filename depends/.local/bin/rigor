@@ -7,6 +7,7 @@
 # 5 home-paths                 no tracked file writes out a /home/<name>/ path
 # 6 personal-packages          personal packages (poolside) stay off this branch
 # 7 git-identity-untracked     shell/.my-credentials is not tracked
+# 8 manifest-overrides         system.depends override comments are well formed
 # Usage: rigor [repository-path]   (exit 1 when a check fails)
 # After changing this script run: sh depends/.local/share/rigor/proof.sh
 #
@@ -68,6 +69,22 @@ if [ -n "$missing" ]; then
     failed=1
 else
     printf "ok   readme-make-targets\n"
+fi
+
+# Check 8: the binary -> package overrides system.depends carries as
+# comments (#<binary>[@<target>] @<package>). A mistyped override is a
+# comment to git and to older tools — nothing would ever say it was
+# ignored. Every line with the sigil shape must carry a package name.
+if [ -f system.depends ]; then
+    bad=$(grep -nE '^#[^ #@]+(@[^ #@]+)? +@' system.depends | grep -vE '^[0-9]+:#[^ #@]+(@[^ #@]+)? +@[^ @[:space:]]+[[:space:]]*$' || true)
+    if [ -n "$bad" ]; then
+        printf "FAIL manifest-overrides: %s\n" "$(printf '%s' "$bad" | tr '\n' ';')"
+        failed=1
+    else
+        printf "ok   manifest-overrides\n"
+    fi
+else
+    printf "ok   manifest-overrides\n"
 fi
 
 # Check 4: the livereload recipe never restarts the X server. xwayland has

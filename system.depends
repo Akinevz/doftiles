@@ -4,6 +4,14 @@
 # source of the submodule walkers; comments (#) are preserved.
 # 2026-11: each bun.ts submodule hosts ITS OWN artifact package
 # (bat's bat-src submodule was pruned the same month: pkg-only).
+# Binary -> package overrides ride here as COMMENTS (2026-12-13):
+#   #<binary>[@<target>] @<package>
+# To git and to older tools they are ordinary comments. on-deploy asks
+# them before the <target>.deploy name search — for a package that
+# search cannot find (libnotify-bin ships notify-send). [@<target>]
+# narrows a line to one deploy target; a line without it is the default.
+#notify-send @libnotify-bin
+#notify-send@manjaro @libnotify
 herbctl herbctl/.local/share/herbctl
 blitch blitch/.local/share/blitch
 herbstutil herbstutil/.local/share/herbstutil

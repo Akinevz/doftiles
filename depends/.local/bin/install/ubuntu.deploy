@@ -14,6 +14,17 @@ if [ "$1" == "install" ]; then
     BINARY_NAME="$2"
 fi
 
+# install-pkg <package>: the install command for a PACKAGE name given
+# by the caller — on-deploy's system.depends override comments
+# (#<binary> @<package>) name the package directly, so no binary →
+# package search runs here (the search cannot find a name that shares
+# no substring with the binary, which is why the override exists).
+if [ "$1" == "install-pkg" ]; then
+    [ -n "$2" ] || { echo "Usage: ubuntu.deploy install-pkg <package_name>" >&2; exit 1; }
+    echo "sudo apt install $2"
+    exit 0
+fi
+
 # binary -> apt-package aliases: the PACKAGE name may differ from the
 # BINARY name it ships — the apt-cache substring heuristic below can
 # never find those (no package is a substring of the short binary

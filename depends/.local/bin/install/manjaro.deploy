@@ -20,6 +20,16 @@ set -u
 MODE="${1:-}"
 BINARY_NAME="${2:-}"
 
+# install-pkg <package>: the install command for a PACKAGE name given
+# by the caller (on-deploy's system.depends override comments,
+# #<binary> @<package>) — no file-database lookup runs. Checked before
+# the pacman probe: nothing but the command shape is needed.
+if [ "$MODE" = "install-pkg" ]; then
+    [ -n "$BINARY_NAME" ] || { echo "Usage: manjaro.deploy install-pkg <package_name>" >&2; exit 1; }
+    echo "sudo pacman -S --needed ${BINARY_NAME}"
+    exit 0
+fi
+
 if [ -z "$BINARY_NAME" ]; then
     echo "$(basename "$0"): returns the package providing a binary"
     echo "pass 'install' to print the platform install command"

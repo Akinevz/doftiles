@@ -59,7 +59,13 @@ Every manifest is ONE file (stows, wm, system, services):
 Layer contents:
 - stows — package list; `WM_PACKAGES` walks it
 - wm — line 1: required binaries; line 2: deployment session; last: deploy target
-- system — submodule manifest: `<pkg> <path>…`
+- system — submodule manifest: `<pkg> <path>…`; comment lines of the
+  form `#<binary>[@<target>] @<package>` override the package installed
+  for a binary (on-deploy applies them before the `<target>.deploy`
+  search; `make rigor` checks their shape).
+- Manifests are handcrafted configuration: `configure` edits content
+  lines in place and never drops a comment, a blank line or the
+  operator's ordering; an unchanged confirm leaves the file untouched.
 - services — user units, enabled+started in order
 
 ## Makefile targets (full reference)

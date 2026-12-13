@@ -27,7 +27,7 @@ count() { out | grep -cE "$1"; }
 
 # ---- the clean sample: everything passes ----
 new_repo
-check "clean sample: seven checks pass" "$(count '^ok ')" 7
+check "clean sample: eight checks pass" "$(count '^ok ')" 8
 check "clean sample: nothing fails" "$(count '^FAIL ')" 0
 check "clean sample exits 0" "$(out >/dev/null; echo $?)" 0
 
@@ -43,7 +43,7 @@ check "credentials: the file is named" "$(count 'a/credentials.json')" 1
 check "unit home path: a written-out home directory fails" "$(count '^FAIL unit-home-paths:')" 1
 check "unit home path: file and line are named" "$(count '^FAIL unit-home-paths:.*units/one.service:1:')" 1
 check "home paths: a written-out home directory anywhere fails" "$(count '^FAIL home-paths:.*config.ini')" 1
-check "the three failures leave the other checks alone" "$(count '^ok ')" 4
+check "the three failures leave the other checks alone" "$(count '^ok ')" 5
 check "the sample exits 1" "$(out >/dev/null; echo $?)" 1
 
 # ---- the user's own branch: personal checks report in green and pass ----
@@ -104,6 +104,13 @@ sed -i 's/check-x-server|xwayland) :;;/check-x-server) :;;/' "$T/Makefile"
 check "livereload: a recipe that restarts xwayland fails" "$(count '^FAIL livereload-keeps-x-server')" 1
 cp "$DOTS/Makefile" "$T/Makefile"
 check "livereload: the real recipe passes" "$(count '^ok   livereload-keeps-x-server')" 1
+
+# ---- check 8: a malformed override comment in system.depends ----
+printf '#notify-send @@\n#notify-send @libnotify-bin\n# a prose note that mentions @work\n' > "$T/system.depends"
+$G add -f system.depends >/dev/null 2>&1
+check "overrides: a line with the sigil shape and no package fails" "$(count '^FAIL manifest-overrides:.*notify-send @@')" 1
+printf '#notify-send @libnotify-bin\n#notify-send@manjaro @libnotify\n# herbctl herbctl/.local/share/herbctl\n# a prose note that mentions @work\n' > "$T/system.depends"
+check "overrides: the plain, the target-qualified and prose comments pass" "$(count '^ok   manifest-overrides')" 1
 
 rm -rf "$T"
 exit $fail

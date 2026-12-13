@@ -1,52 +1,116 @@
 #!/bin/bash
-# wslg-clipboard-bridge — mirror the X CLIPBOARD selection between the
-# nested Xwayland (:1) and WSLg's own display (:0). WSLg bridges :0 to
-# Windows natively; the rootful nested server does not, so this X-to-X
-# hop completes the chain:  app-on-:1 -> :1 -> :0 -> Windows, and back.
+# wslg-clipboard-bridge — complete the Windows <-> nested Xwayland (:1)
+# clipboard chain. WSLg bridges its own display (:0) to Windows natively;
+# the rootful nested server (:1) does not, so apps on :1 need a hop.
 #
-# Poll-and-mirror: read-only selection probes (readers do not need
-# ownership — the copying app holds it); to SET a side we spawn a
-# persistent xclip owner and replace the previous one. A change loop is
-# impossible: after mirroring V onto the other side, both probes read V
-# and go quiet.
+# v2 design (after the RDP-clipboard wedge of 2026-12-11 — see weston.log
+# "outstanding RDP data request (client to server)" + "cancel pending"):
+#
+#   :1 -> Windows  pushed DIRECTLY through interop (powershell.exe
+#                  Set-Clipboard), never through :0. The old design kept
+#                  a persistent xclip owner on :0 and killed+respawned it
+#                  on every change; a Windows paste racing an owner
+#                  replacement left the RDP clipboard channel with an
+#                  unanswered client->server request, wedging WSLg
+#                  clipboard sync in BOTH directions until the RDP peer
+#                  reconnects.
+#
+#   Windows -> :1  polled straight from the Windows side through interop
+#                  (Get-Clipboard), not via :0. Probed 2026-12-13: :0 is
+#                  unreachable from this distro — an Xvfb squats the
+#                  abstract X0 socket Xlib tries FIRST, so every "-d :0"
+#                  lands on the squatter (1920x1080, no XWAYLAND
+#                  extension, no clipboard) and the real WSLg Xwayland —
+#                  alive and serving the Windows clipboard on the
+#                  path-socketed X0 — is never seen. Polling via interop
+#                  needs no :0 at all and keeps the RDP wedge trigger
+#                  class gone; it is the same channel the working
+#                  :1 -> Windows direction already uses.
+#
+# Readers need no ownership (the copying side holds it); pushes on :1
+# spawn an xclip owner that self-retires when the next push (or a local
+# app) takes the selection — no PID bookkeeping, no owner killing.
+# Content copied in :0 apps still reaches Windows natively (WSLg); only
+# the Windows <-> :1 hop is bridged here.
 #
 # DISPLAY_OF_NESTED may override the default :1.
+# PROBE_INTERVAL may override the default 2 (seconds).
 set -u
 
 NESTED="${DISPLAY_OF_NESTED:-:1}"
 WSLG_DISPLAY=":0"
+INTERVAL="${PROBE_INTERVAL:-2}"
+PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 
-declare -A LAST OWNER
+declare -A LAST   # last value seen/established per side
+PUSHED=""         # last value successfully pushed Windows-ward (echo guard)
+tries=0           # consecutive failed Windows pushes for the current value
 
-read_clip() {  # read_clip <display> -> current CLIPBOARD text
-    xclip -d "$1" -o -selection clipboard 2>/dev/null
+read_clip() {  # read_clip <display> -> current CLIPBOARD text; fails when
+               # unowned or the owner does not answer within 3s
+    timeout 3 xclip -d "$1" -o -selection clipboard 2>/dev/null
 }
 
-set_clip() {   # set_clip <display> <text> -> persistent owner, replacing old
-    local d="$1" text="$2"
-    [ -n "${OWNER[$d]:-}" ] && kill "${OWNER[$d]}" 2>/dev/null
-    printf '%s' "$text" | xclip -d "$d" -selection clipboard -i -quiet &
-    OWNER[$d]=$!
+win_read() {   # win_read -> current Windows clipboard text; empty when the
+               # clipboard holds no text. Text travels back as base64 (same
+               # trick as win_push): PS appends CRLF to stdout and would
+               # mangle UTF-8 through the console codepage otherwise.
+    local b64
+    b64=$("$PS" -NoProfile -Command \
+        '$t=Get-Clipboard -Raw; if ($null -ne $t) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t)).Trim() }' \
+        2>/dev/null) || return 1
+    printf '%s' "$b64" | tr -d '\r\n' | base64 -d
 }
 
-LAST[$NESTED]=$(read_clip "$NESTED")
-LAST[$WSLG_DISPLAY]=$(read_clip "$WSLG_DISPLAY")
-echo "bridge: nested=$NESTED wslg=$WSLG_DISPLAY (started, quiet until a side changes)"
+win_push() {   # win_push <text> — set the Windows clipboard via interop.
+               # Text travels on stdin as base64 (no command-line length
+               # limit, no quoting hazards); falls back to a persistent
+               # :0 owner when interop is unavailable (wedge-prone, but
+               # better than a dead direction).
+    local b64
+    if [ -x "$PS" ]; then
+        b64=$(printf '%s' "$1" | base64 -w0)
+        printf '%s' "$b64" | "$PS" -NoProfile -Command \
+            '$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())); Set-Clipboard -Value $t' \
+            >/dev/null 2>&1
+    else
+        printf '%s' "$1" | xclip -d "$WSLG_DISPLAY" -selection clipboard -i 2>/dev/null &
+    fi
+}
+
+set_nested() { # set_nested <text> — own :1's clipboard; the previous owner
+               # (ours or the user's app) is preempted by X, not killed
+    printf '%s' "$1" | xclip -d "$NESTED" -selection clipboard -i 2>/dev/null &
+}
+
+LAST[$NESTED]=$(read_clip "$NESTED" || true)
+LAST[$WSLG_DISPLAY]=$(win_read || true)
+echo "bridge: nested=$NESTED wslg=$WSLG_DISPLAY interop=$([ -x "$PS" ] && echo on || echo off) (started, quiet until a side changes)"
 
 while true; do
-    sleep 1
-    # :1 -> :0
-    v=$(read_clip "$NESTED" || true)
-    if [ -n "$v" ] && [ "$v" != "${LAST[$NESTED]}" ]; then
-        LAST[$NESTED]="$v"; LAST[$WSLG_DISPLAY]="$v"
-        set_clip "$WSLG_DISPLAY" "$v"
+    sleep "$INTERVAL"
+    # :1 -> Windows: direct interop push, :0 untouched
+    if v=$(read_clip "$NESTED") && [ -n "$v" ] && [ "$v" != "${LAST[$NESTED]}" ]; then
+        if win_push "$v"; then
+            LAST[$NESTED]="$v"; PUSHED="$v"; tries=0
+            echo "bridge: :1 -> windows"
+        elif [ "$tries" -lt 2 ]; then
+            tries=$((tries + 1))
+            echo "bridge: :1 -> windows push failed (retry $tries)"
+        else
+            LAST[$NESTED]="$v"; PUSHED="$v"; tries=0
+            echo "bridge: :1 -> windows push failed (giving up on this value)"
+        fi
         continue
     fi
-    # :0 -> :1
-    v=$(read_clip "$WSLG_DISPLAY" || true)
-    if [ -n "$v" ] && [ "$v" != "${LAST[$WSLG_DISPLAY]}" ]; then
-        LAST[$WSLG_DISPLAY]="$v"; LAST[$NESTED]="$v"
-        set_clip "$NESTED" "$v"
+    # Windows -> :1: the Windows clipboard read back via interop
+    if [ -x "$PS" ] && v=$(win_read) && [ -n "$v" ] && [ "$v" != "${LAST[$WSLG_DISPLAY]}" ]; then
+        LAST[$WSLG_DISPLAY]="$v"
+        if [ "$v" != "$PUSHED" ]; then   # skip the echo of our own push
+            LAST[$NESTED]="$v"
+            set_nested "$v"
+            echo "bridge: windows -> :1"
+        fi
         continue
     fi
 done

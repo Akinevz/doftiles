@@ -90,7 +90,8 @@ Layer contents:
 - `make force-upgrade` — fetch + ff + submodule re-anchor + healing clean + rebuild + configure gate + stow.
 - `make livereload` — check gate + restow units + daemon-reload + per-unit reload.
 - `make status` — on-deploy check + services status + credentials reminder.
-- `make services-check` — daemon-reload + `enable --now --no-block` in order. `services-start`/`services-stop`/`restart` require `YES=1` non-interactively.
+- `make services-check` — daemon-reload + `enable --now --no-block` in order; first it stops every user unit whose file is gone (a package unstowed from under it) — a unit `services.depends` lists is never stopped. `services-start`/`services-stop`/`restart` require `YES=1` non-interactively.
+- `make unstow-<pkg>` — unstow, then stop the package's user units and drop their `.wants` links.
 
 ## The per-package depends Makefile scheme
 

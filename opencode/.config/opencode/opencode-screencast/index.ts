@@ -148,7 +148,7 @@ export default Plugin.define({
             stdout: "ignore", stderr: "ignore",
           })
           if (proc.exitCode !== 0) {
-            Bun.spawnSync(["notify-send", "orchestrator", text], { stdout: "ignore", stderr: "ignore" })
+            Bun.spawnSync(["hc_notify", "orchestrator", text], { stdout: "ignore", stderr: "ignore" })
           }
           return { content: "narrated (dunst)" }
         },
@@ -1088,7 +1088,7 @@ export default Plugin.define({
         {
           name: "whisper",
           description:
-            "One-way desktop notification to the user via notify-send (libnotify). Use when the user must be reached OUTSIDE the visible screencast windows — e.g. the agent is testing on a different tag while the conversation window is elsewhere, the audience needs a heads-up between scenes, or an error occurred that no visible window will show. Fire-and-forget; never blocks the performance.",
+            "One-way desktop notification to the user via hc_notify (libnotify). Use when the user must be reached OUTSIDE the visible screencast windows — e.g. the agent is testing on a different tag while the conversation window is elsewhere, the audience needs a heads-up between scenes, or an error occurred that no visible window will show. Fire-and-forget; never blocks the performance.",
           input: {
             type: "object",
             properties: {
@@ -1106,7 +1106,7 @@ export default Plugin.define({
             if (typeof input.expire_ms === "number") args.push("-t", String(Math.max(0, Math.min(input.expire_ms, 60_000))))
             args.push(input.title && input.title.trim() !== "" ? input.title : "opencode", input.text)
             try {
-              await execFileAsync("notify-send", args, { timeout: 10_000 })
+              await execFileAsync("hc_notify", args, { timeout: 10_000 })
               return { content: JSON.stringify({ delivered: true }) }
             } catch (err) {
               return { content: JSON.stringify({ delivered: false, error: String(err).slice(0, 200) }) }
@@ -1121,7 +1121,7 @@ export default Plugin.define({
             type: "object",
             properties: {
               recapture: { type: "boolean", description: "Re-capture the orchestrator from the currently focused window." },
-              notify: { type: "boolean", description: "Whisper a summary via notify-send when stranded (default false)." },
+              notify: { type: "boolean", description: "Whisper a summary via hc_notify when stranded (default false)." },
             },
             additionalProperties: false,
           },
@@ -1167,7 +1167,7 @@ export default Plugin.define({
               const parts: string[] = []
               if (orchestrator.stranded) parts.push(`orchestrator: ${orchestrator.reasons.join("; ")}`)
               for (const n of narration) if (n.stranded) parts.push(`narration: ${n.reasons.join("; ")}`)
-              await execFileAsync("notify-send", ["-a", "opencode", "-u", "normal", "opencode", `Stranded backstage: ${parts.join(" | ")}`], { timeout: 10_000 }).catch(() => undefined)
+              await execFileAsync("hc_notify", ["-a", "opencode", "-u", "normal", "opencode", `Stranded backstage: ${parts.join(" | ")}`], { timeout: 10_000 }).catch(() => undefined)
               summary.whispered = true
             }
             return { content: JSON.stringify(summary) }
@@ -1176,7 +1176,7 @@ export default Plugin.define({
         {
           name: "whisper",
           description:
-            "One-way desktop notification to the user via dunstify/notify-send. Use when the user must be reached OUTSIDE the visible screencast windows — e.g. testing on another tag while the conversation window is elsewhere, demo asides, or errors no visible window shows. With replace=true the notification replaces the previous whisper (one stable slot, no notification spam). With rescue=true the notification carries a click action: when the user clicks it (or dismiss-activates it), the handler yoinks the view back to the tag holding the orchestrating OpenCode window (the whisper_rescue machinery). Actions fire in a detached handler — the tool returns immediately.",
+            "One-way desktop notification to the user via dunstify/hc_notify. Use when the user must be reached OUTSIDE the visible screencast windows — e.g. testing on another tag while the conversation window is elsewhere, demo asides, or errors no visible window shows. With replace=true the notification replaces the previous whisper (one stable slot, no notification spam). With rescue=true the notification carries a click action: when the user clicks it (or dismiss-activates it), the handler yoinks the view back to the tag holding the orchestrating OpenCode window (the whisper_rescue machinery). Actions fire in a detached handler — the tool returns immediately.",
           input: {
             type: "object",
             properties: {

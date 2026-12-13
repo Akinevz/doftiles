@@ -1,0 +1,31 @@
+#!/bin/bash
+# hc_notify — the desktop notification adapter.
+#
+#   hc_notify [notify-send args…]
+#
+# Picks the sender by what the system image offers, in this order:
+#   1. dunstify, when a dunst daemon is running (same flags as
+#      notify-send for everything the call sites use: -a -u -t -i)
+#   2. notify-send (libnotify-bin)
+# Neither present: a note on stderr and exit 1 (every caller is
+# best-effort — the session never depends on a notification landing).
+#
+# WHY: the call sites used to exec notify-send directly, which made
+# the notification channel depend on one apt package; a machine whose
+# image ships dunstify (or drops libnotify-bin) lost every reminder,
+# error report and volume applet message. This adapter is the one
+# place that knows which sender exists.
+
+DUNSTIFY=$(command -v dunstify 2>/dev/null) || DUNSTIFY=""
+# the real notify-send, not a PATH lookup: ~/.local/bin precedes
+# /usr/bin and nothing here may shadow or recurse
+NOTIFY_SEND=/usr/bin/notify-send
+
+if [ -n "$DUNSTIFY" ] && pgrep -x dunst >/dev/null 2>&1; then
+    exec "$DUNSTIFY" "$@"
+fi
+if [ -x "$NOTIFY_SEND" ]; then
+    exec "$NOTIFY_SEND" "$@"
+fi
+echo "hc_notify: no notification sender — dunstify (no dunst daemon) and notify-send (not installed) both unavailable" >&2
+exit 1

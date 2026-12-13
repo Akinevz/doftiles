@@ -207,6 +207,7 @@ NOT stowed, NOT tracked by dots git, never enters any deploy flow.
 10. **`herbctl once`** = typed one-shot `hc rule once`; at least one criterion required. Use `--cmd '<string>'` for flag-like tokens.
 11. **Submodule versioning**: don't burn the minor on small patches. Minor = real features; patch = tweaks. The bump RIDES the feature commit — a follow-up bump is the first thing a squash/clobber rewrite strips (polyframes 2026-12-13: the "dependencies" squash shipped v2.6.1 content under a 2.6.0 manifest).
 12. **Live tests — probe-tag pattern**: `HERBCTL_LIVE_TESTS=1`; throwaway probe tag with `merge_tag` in afterAll only; orchestrator brought over and floated; loss has four event-driven states (staleness, death, abandonment, drop).
+13. **Notifications go through `hc_notify`** (herbstluftwm package): dunstify while a dunst daemon runs, `/usr/bin/notify-send` otherwise; neither = a stderr note + exit 1. Scripts and the opencode screencast never call notify-send directly — the channel must not depend on one apt package.
 
 ## Quick verification workflow
 

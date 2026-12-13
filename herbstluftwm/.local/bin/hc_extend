@@ -39,8 +39,8 @@ confirm() { # confirm <action description> — 0 = go
 notify() {
 	if command -v dunstify >/dev/null 2>&1; then
 		dunstify "hc_extend" "$1" >/dev/null 2>&1 || true
-	elif command -v notify-send >/dev/null 2>&1; then
-		notify-send "hc_extend" "$1" || true
+	elif command -v hc_notify >/dev/null 2>&1; then
+		hc_notify "hc_extend" "$1" || true
 	fi
 }
 

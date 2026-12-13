@@ -53,12 +53,12 @@ set -eu
 EOF
 chmod +x "$target"
 
-# the dunst callout (dunstify preferred; notify-send the fallback)
+# the dunst callout (dunstify preferred; hc_notify the fallback)
 notify() {
 	if command -v dunstify >/dev/null 2>&1; then
 		dunstify "hc_register" "$name registered — opening the editor" >/dev/null 2>&1 || true
-	elif command -v notify-send >/dev/null 2>&1; then
-		notify-send "hc_register" "$name registered — opening the editor" || true
+	elif command -v hc_notify >/dev/null 2>&1; then
+		hc_notify "hc_register" "$name registered — opening the editor" || true
 	fi
 }
 notify

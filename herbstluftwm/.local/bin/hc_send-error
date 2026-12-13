@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hc_send-error — desktop error notification (notify-send wrapper).
+# hc_send-error — desktop error notification (hc_notify wrapper).
 # hlwm has no on-error hook, so scripts and the journal daemon use this
 # to surface failures.
 #
@@ -14,7 +14,7 @@ unset WAYLAND_DISPLAY
 case "${1:-}" in
     -h|--help)
         cat <<'EOF'
-hc_send-error — desktop error notification (notify-send wrapper).
+hc_send-error — desktop error notification (hc_notify wrapper).
 
 Usage: hc_send-error <summary> [body]
 
@@ -44,7 +44,7 @@ msg_file=$(mktemp "${TMPDIR:-/tmp}/hlwm-error.XXXXXX.txt") || msg_file=""
 
 if ! command -v dunstify >/dev/null 2>&1; then
     # no dunstify (no actions possible): the plain notification
-    exec notify-send -a "herbstluftwm" -u critical -i dialog-error "$summary" "$body"
+    exec hc_notify -a "herbstluftwm" -u critical -i dialog-error "$summary" "$body"
 fi
 
 # The action handler runs DETACHED: this script is called once per error

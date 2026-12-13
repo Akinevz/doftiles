@@ -20,7 +20,7 @@ if [ -n "$REMINDER_TEXT" ]; then
     echo "$REMINDER_TEXT" > "$NOTIFS_DIR/$TIMESTAMP"
     
     # Notify that reminder was added
-    notify-send -a "reminder" -u low "Reminder added" "File created: $TIMESTAMP"
+    hc_notify -a "reminder" -u low "Reminder added" "File created: $TIMESTAMP"
 fi
 
 exit 0

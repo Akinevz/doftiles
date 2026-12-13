@@ -47,7 +47,7 @@ ICON_UP=""
 ICON_DOWN=""
 ICON_OPT=""
 
-notify="notify-send -u low -t 1500"
+notify="hc_notify -u low -t 1500"
 options="$ICON_UP\n$ICON_OPT\n$ICON_DOWN"
 
 ## Main

@@ -48,18 +48,26 @@ export FORCE DRY M
 # Freshness-guarded: skips when no source file is newer than the
 # artifacts. Fail-soft when the vendored checkout is absent (machines
 # without it) — loud, like project-config.
-ENGAGE_DIR := $(abspath ../../opencode-engage)
+# Path anchoring: these resolve against THE ADAPTER FILE's own
+# directory, never the cwd — the runner invokes this Makefile with the
+# PACKAGE dir as cwd (`make -C dots/<pkg> -f .local/share/depends/...`),
+# and the old ../../ paths read $HOME there: the engage build was
+# silently skipped on every machine (the fail-soft notice looked
+# intentional).
+ADAPTER_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))/
+ENGAGE_DIR := $(ADAPTER_DIR)../../opencode-engage
 ENGAGE_PKG := $(ENGAGE_DIR)/packages/engage-tui
-ENGAGE_BIN := $(abspath ../../../../.local/bin/opencode-engage-tui)
-PANEL_BIN  := $(abspath ../../../../.local/bin/opencode-engage-panel)
+ENGAGE_BIN := $(ADAPTER_DIR)../../../../.local/bin/opencode-engage-tui
+PANEL_BIN  := $(ADAPTER_DIR)../../../../.local/bin/opencode-engage-panel
 
 build:
-	@if [ ! -d "$(ENGAGE_DIR)/src" ]; then \
+	@if [ ! -d "$(ENGAGE_PKG)" ]; then \
 		echo "opencode: $(ENGAGE_DIR) absent — engage binaries not built" >&2; \
-	elif [ -x "$(ENGAGE_BIN)" ] && [ -x "$(PANEL_BIN)" ] && [ -z "$$(find $(ENGAGE_DIR)/src $(ENGAGE_DIR)/package.json $(ENGAGE_PKG) -newer $(PANEL_BIN) -print -quit 2>/dev/null)" ]; then \
+	elif [ -x "$(ENGAGE_BIN)" ] && [ -x "$(PANEL_BIN)" ] && [ -z "$$(find $(ENGAGE_DIR)/packages $(ENGAGE_DIR)/package.json $(ENGAGE_PKG) -newer $(PANEL_BIN) -print -quit 2>/dev/null)" ]; then \
 		echo "opencode: engage binaries up to date ($(PANEL_BIN))"; \
 	else \
-		cd "$(ENGAGE_PKG)" && bun install --quiet \
+		mkdir -p "$(ADAPTER_DIR)../../../../.local/bin" \
+			&& cd "$(ENGAGE_PKG)" && bun install --quiet \
 			&& PANEL_OUT="$(PANEL_BIN)" LEGACY_OUT="$(ENGAGE_BIN)" bun run scripts/build.ts \
 			&& echo "opencode: engage binaries compiled -> $(ENGAGE_BIN) $(PANEL_BIN)"; \
 	fi

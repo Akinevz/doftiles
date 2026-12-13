@@ -89,7 +89,7 @@ DEPS_MAKEFILE = -C $(CURDIR)/$(1) --no-print-directory -f \
 .DEFAULT_GOAL := help
 
 .PHONY: depends bootstrap trust toolchain submodules bun rustup force-upgrade configure livereload \
-	depends-% \
+	depends-% sources-% \
 	on-deploy \
 	install all stow wm bashrc \
 	restow unstow clean status services-check services-start \
@@ -249,6 +249,8 @@ help:
 	@echo "  stow-<pkg>  ONE package: on-deploy stow --only"
 	@echo "  unstow-<pkg>  ONE package: on-deploy unstow --only"
 	@echo "  depends-<pkg>  ONE submodule: toolchain check + scoped walk"
+	@echo "  sources-<pkg>  open a focused terminal in the package's sources:"
+	@echo "      <pkg>/.local/share/<pkg> (errors when absent/unreadable)"
 	@echo "  unstow     drop the wm.depends stack's links"
 	@echo "  clean      drop the wm.depends stack's links"
 	@echo "  update     sync-and-deploy: fetch + fast-forward to the"
@@ -440,6 +442,46 @@ stow-%:
 
 unstow-%:
 	@$(TIMEOUT_CMD) $(ONDEPLOY_RUN) unstow --only "$*"
+
+# ── sources navigation ────────────────────────────────────────────────
+# sources-<dots-package> — open a terminal FOCUSED on the package's
+# sources checkout: dots/<pkg>/.local/share/<pkg> (the layout the
+# submodule packages follow: polyframes -> polyframes/.local/share/
+# polyframes, herbctl -> herbctl/.local/share/herbctl, ...). `herbctl
+# new terminal` allocates a terminal and brings focus to it; herbctl
+# starts the terminal itself, so the child INHERITS this recipe's cwd —
+# hence the `cd` (the `new` verb takes no -d; verified against the
+# deployed binary). A package absent from the repo, or a sources dir
+# that is missing/unsearchable, fails LOUDLY (exit 2 — the precondition
+# code) instead of opening a terminal somewhere useless. The explicit
+# `sources-` rule stops make's built-in `%: %.o` chain from re-matching
+# the empty stem (bare `make sources-` would report as `sources-.o`).
+sources-:
+	@echo "sources-: a package name is required — make sources-<package>" >&2; \
+	exit 2
+
+sources-%:
+	@set -eu; \
+	pkg='$*'; \
+	if [ -z "$$pkg" ]; then \
+		echo "sources-: a package name is required — make sources-<package>" >&2; \
+		exit 2; \
+	fi; \
+	if [ ! -d "$(CURDIR)/$$pkg" ]; then \
+		echo "sources-$$pkg: no such package in $(CURDIR)" >&2; \
+		exit 2; \
+	fi; \
+	dir="$(CURDIR)/$$pkg/.local/share/$$pkg"; \
+	if [ ! -d "$$dir" ] || [ ! -x "$$dir" ]; then \
+		echo "sources-$$pkg: sources directory missing or not accessible: $$dir" >&2; \
+		exit 2; \
+	fi; \
+	if ! command -v herbctl >/dev/null 2>&1; then \
+		echo "sources-$$pkg: herbctl not on PATH — run 'make stow-herbctl' first" >&2; \
+		exit 2; \
+	fi; \
+	echo "sources-$$pkg: $$dir"; \
+	cd "$$dir" && herbctl new terminal
 
 # unstow / clean — remove the links (the user's real files stay)
 unstow clean: on-deploy

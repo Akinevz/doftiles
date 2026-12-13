@@ -511,8 +511,8 @@ xmodmap -e "keycode 20 = minus underscore backslash bar backslash bar"
 STATUS=$(hc_reload_hook)
 if [ "$STATUS" = "reload" ]; then
     # Reload detected — wm survived, autostart re-running
-    # Send notification via notify-send
-	notify-send -a "herbstluftwm" -u normal -t 2000 "herbstluftwm reloaded" "autostart completed"
+    # Send notification via dunstify (this host has no notify-send)
+	dunstify -a "herbstluftwm" -u normal -t 2000 "herbstluftwm reloaded" "autostart completed"
 	# Print all reminder notifications
 	~/.local/bin/dunst_print-reminders
 fi

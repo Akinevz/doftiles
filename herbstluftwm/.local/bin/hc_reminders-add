@@ -11,8 +11,17 @@ TIMESTAMP=$(date +%Y-%m-%d_%H-%M-%S)
 
 # Run rofi with the hlwm launcher theme
 # We use the rofi theme from the herbstluftwm package
-REMINDER_TEXT=$(rofi -theme "${HOME}/.config/rofi/launcher.rasi" -dmenu \
-     -p "Add reminder:" \
+#
+# rofi's dmenu mode reads entries from stdin. Never let it inherit the
+# calling terminal: on WSLg's Xwayland a tty stdin wedges rofi before it
+# ever maps its window — no prompt appears, the terminal stays blocked,
+# and the global rofi pidfile lock is held, so every other rofi UI
+# (launcher, switchers, dunst actions) dies with "Rofi already running"
+# and the session looks hung. Feed piped entries like hc_set-timer does:
+# the blank lines keep the list empty and free typing open (a single
+# blank line makes rofi exit immediately instead).
+REMINDER_TEXT=$(printf '\n' | rofi -theme "${HOME}/.config/rofi/launcher.rasi" -dmenu \
+     -p "Write reminder text here:" \
      -mesg "Enter your reminder text")
 
 if [ -n "$REMINDER_TEXT" ]; then

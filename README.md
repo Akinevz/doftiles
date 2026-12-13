@@ -194,7 +194,6 @@ on-deploy (`depends` discovers and delegates only):
 | -------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `agents`       | `~/.local/bin` | OpenCode helper tools (`github-mcp-wrapper`, `opencode-remote(-add)`) |
 | `opencode`     | `~/.config/opencode` | OpenCode configuration + the vendored `opencode-screencast` plugin; the CLI itself is the bun global `@opencode/cli` (registry metapackage) |
-| `poolside`     | `~/.config/poolside` | poolside assistant configuration (its own package since the agents split) |
 | `bat`          | —                                     | pkg-only adapter: bat deploys through the system package manager (apt package `bat`, binary `batcat`, carried in `wm.depends`) — no sources, no toolchain |
 | `compton`      | `~/.config/compton`, units            | compositor configuration and its user service                                                                     |
 | `depends`      | `~/.local/bin/install/`, `~/.config/doftiles.conf` | the deployment machinery remnants: the four bun submodules (`on-deploy`, `herbstutil`, `herbctl`, `polyframes`) at `.local/share/`, the per-package depends Makefile and the `<target>.deploy` scripts |

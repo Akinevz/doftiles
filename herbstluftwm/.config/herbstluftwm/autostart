@@ -239,11 +239,12 @@ keyreg $Mod-s spawn ~/.local/bin/herbctl jump south
 
 # ==== herbst_floating — the float registers (mod-f / mod-x / mod-ctrl-f) ====
 
-# Mod-q: the LAYERED removal (herbctl remove --frame): a floating
-# window closes; the frame holds windows -> the frame's window closes;
-# the frame is empty -> the frame removes; the frame AND tag are empty
-# -> use_previous + the tag removes.
-keyreg $Mod-q spawn ~/.local/bin/herbctl remove --frame
+# Mod-q: the LAYERED CLOSE (herbctl vanish --force — was remove
+# --frame; the rewire moved the layered machine to the vanish verb):
+# a floating window closes; the frame holds windows -> the frame's
+# window closes; the frame is empty -> the frame removes; the frame
+# AND tag are empty -> use_previous + the tag removes.
+keyreg $Mod-q spawn ~/.local/bin/herbctl vanish --force
 
 # Mod-z: the glance-clock toggle (dclock, floating layer, bottom-right)
 keyreg $Mod-z spawn ~/.local/bin/hc_time-toggle
@@ -312,8 +313,8 @@ keyreg $Mod-x               spawn ~/.local/bin/herbctl yank
 # an empty source tag with no focused window opens the tag switcher
 # (the Mod-t register); a switch landing on a still-empty tag after
 # the settle re-read does the same; a single tag (nothing was brought
-# into view) hands off to `herbctl open` prefilled to `herbctl tag `
-# (the create-a-tag palette).
+# into view) hands off to `herbctl open` prefilled to `herbctl new
+# tag ` (the create-a-tag palette — the name is required).
 keyreg $ModShift-x          spawn ~/.local/bin/herbctl yank --send
 # ModCtrl-d: the minimize machine — ATOMIC (see the keyreg below):
 # empty focused frame -> the mod-g picker; else clients.focus.minimized.
@@ -371,9 +372,10 @@ keyreg $ModShift-t          chain , spawn ~/.local/bin/herbctl new frame , spawn
 keyreg $ModCtrl-w           or . and , compare tags.focus.curframe_wcount gt 0 , spawn $APPSWITCHER . close_or_remove         # was Mod-Tab
 
 # CLOSE OR QUIT WM
-# ModShift-q: close ONLY on the tiling layer (floats untouched); the
-# frame is never removed.
-keyreg $ModShift-q spawn ~/.local/bin/herbctl remove --tiling
+# ModShift-q: the targeted kill — xkill, the twin of ModCtrl-q (the old
+# remove --tiling binding died in the rewire; the layered close is
+# Mod-q's vanish --force, up in the float register).
+keyreg $ModShift-q          spawn ~/.local/bin/herbctl xkill
 keyreg $ModCtrl-q           spawn ~/.local/bin/herbctl xkill
 keyreg $ModShift-r          reload
 

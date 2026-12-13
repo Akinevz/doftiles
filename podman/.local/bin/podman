@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# podman — the dots podman wrapper (podman package, OPT-IN: the package is
+# deliberately NOT in stows.depends — a machine opts in with
+# `make stow-podman`; the podman BINARY itself is a wm.depends requirement
+# and installs through the apt walk).
+#
+# OPPORTUNISTIC: under WSL, when the Windows side's podman.exe is
+# reachable, a `build` is forwarded to the Windows host (podman.exe, the
+# podman-machine WSL provider): the image is BUILT there and then copied
+# into this distro's own store
+# (`podman.exe save <tag> | /usr/bin/podman load`), so the image is
+# immediately runnable locally — and local `podman run` keeps working
+# bind mounts, because the runtime shares this distro's filesystem (a
+# daemon in another machine would resolve `-v` paths on ITS side).
+#
+# Everything else is the real binary, verbatim: `/usr/bin/podman "$@"`.
+# The same file answers to the name `docker` (see the `docker` sibling):
+# a Docker-style caller — `make png DOCKER=docker` — runs through podman
+# and builds on the Windows host, no Docker install needed.
+#
+# Forwarding happens only when ALL hold:
+#   - the first argument is `build`
+#   - running under WSL, and podman.exe is reachable
+#   - a `-t/--tag <name>` is given (an unnamed image cannot be copied)
+#   - PODMAN_WIN_BUILD is not 0   (PODMAN_WIN_BUILD=0 forces a local build)
+# Any other build (no tag, PODMAN_WIN_BUILD=0, not WSL) runs locally.
+#
+# Limits: the build CONTEXT is the last argument (or `.`); a Dockerfile
+# piped on stdin (`-f -`) is not supported on the Windows route.
+
+set -o pipefail
+
+NAME=${PODMAN_WRAPPER_NAME:-$(basename "$0")}
+REAL=/usr/bin/podman
+
+wsl() {
+    if [ -x "$HOME/.local/bin/check-wsl" ]; then
+        "$HOME/.local/bin/check-wsl"
+    else
+        grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null
+    fi
+}
+
+[ -x "$REAL" ] || {
+    echo "$NAME: $REAL is missing — run 'make add-packages' in ~/dots (podman is a wm.depends requirement)" >&2
+    exit 127
+}
+
+# ── the Windows-host build route ───────────────────────────────────────
+if [ "${1:-}" = "build" ] && [ "${PODMAN_WIN_BUILD:-1}" != "0" ] && wsl && command -v podman.exe >/dev/null 2>&1; then
+    tag=""
+    # the last argument is the context unless it is an option; `-t/--tag`
+    # is scanned anywhere in the argument list (=VALUE included)
+    for ((i = 2; i <= $#; i++)); do
+        case "${!i}" in
+            -t | --tag) j=$((i + 1)); tag="${!j}" ;;
+            -t=* | --tag=*) tag="${!i#*=}" ;;
+        esac
+    done
+    ctx="${@: -1}"
+    case "$ctx" in
+        -*) ctx="" ;;
+    esac
+    if [ -n "$tag" ]; then
+        winctx=$(wslpath -w "${ctx:-.}") || winctx=""
+        if [ -n "$winctx" ]; then
+            echo "$NAME: building on the Windows host (podman.exe) -> $tag" >&2
+            if [ -n "$ctx" ]; then
+                set -- "${@:1:$#-1}" "$winctx"
+            else
+                set -- "$@" "$winctx"
+            fi
+            podman.exe build "${@:2}" || exit $?
+            echo "$NAME: copying $tag into this distro's podman store" >&2
+            podman.exe save "$tag" | "$REAL" load || {
+                echo "$NAME: the image was built on Windows but could not be copied locally — run: podman.exe save $tag | podman load" >&2
+                exit 1
+            }
+            exit 0
+        fi
+    fi
+    echo "$NAME: building locally (no -t/--tag, or no WSL path for the context)" >&2
+fi
+
+# ── everything else: the real binary ───────────────────────────────────
+exec "$REAL" "$@"

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# docker — the Docker-style entry into the dots podman wrapper: the same
+# script as the `docker` name (see `podman` next to it). Lets a caller
+# that runs `docker` — e.g. `make png DOCKER=docker` in a project
+# Makefile — work on a machine with no Docker: podman runs the container
+# and, under WSL, the build lands on the Windows host.
+PODMAN_WRAPPER_NAME=docker exec "$(dirname "$(readlink -f "$0")")/podman" "$@"

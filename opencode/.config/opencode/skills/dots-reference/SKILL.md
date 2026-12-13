@@ -27,6 +27,7 @@ verification workflow.
 | `novnc`, `xvfb`, `x11vnc`, `xrdp` | individually deployable service packages (commented out of stows manifest) |
 | `himalaya` | email CLI: prebuilt-release adapter, TRACKED config `.config/himalaya/config.toml`, skill `.config/opencode/skills/himalaya/SKILL.md` |
 | `oama` | OAuth credential manager behind himalaya: prebuilt-release adapter, TRACKED `.config/oama/config.yaml` |
+| `podman` | OPT-IN container wrapper: `.local/bin/{podman,docker}` (one script, two names). OPPORTUNISTIC Windows-side build: when the machine is WSL and the Windows host's `podman.exe` is reachable, `build` runs there and the image is copied back into the distro (`save \| load`); otherwise the build is local. Runs are always local, so bind mounts work. Skill `.config/opencode/skills/containers-on-podman/SKILL.md`. **NOT in stows manifest**: the podman BINARY is a `wm.depends` requirement (apt walk, every machine), but the PACKAGE deploys only where it was opted in (`make stow-podman`) and is never re-deployed elsewhere until the deploy profiles exist (see AGENTS.md "Revisit") |
 
 Repo-level files — `Makefile`, `README.md`, `AGENTS.md`, the manifests
 (`*.depends` — tracked via force-add) — are **not stowed**. `docs/`

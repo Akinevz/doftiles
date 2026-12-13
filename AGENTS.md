@@ -68,6 +68,19 @@ For the full Makefile reference, package table, manifests, deployment
 doctrine, services model, mail accounts, development repo layout,
 quirks, and verification workflows: load `@dots-reference`.
 
+## Revisit: deploy profiles as discrete specification files
+
+TODO (2026-12-13): the configurable deployment profiles that
+`on-deploy configure` owns today (see `on-deploy configure --show`: the
+deploy target, the session, the stows selection, the submodules
+selection — plus the git identity and the display DPI) are recorded as
+one flat state. Revisit making each profile a DISCRETE specification
+file inside the `depends` package (`~/dots/depends`), so a profile is
+versioned, diffable and selectable on its own instead of being folded
+into the combined recorded configuration. The opt-in `podman` package
+(not in `stows.depends`; `make stow-podman` per machine) is the first
+case that would benefit.
+
 ## herbctl declarative arguments
 
 Every verb declares its parameters as data at the top of its source

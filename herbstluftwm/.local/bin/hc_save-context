@@ -35,7 +35,10 @@ MAP_FILE="$CACHE_DIR/context.tsv"
 
 # Terminal classes to record by default (matched CASE-INSENSITIVELY
 # against the client's class attribute — e.g. "Alacritty").
-TERMINAL_CLASSES="alacritty st st-256color xterm xterm-256color kitty wezterm"
+# "ctx-recall" is the class hc_context-recall gives the windows it
+# restores, so those OpenCode/terminal windows are recorded too —
+# otherwise a logoff after a recall would drop them from the snapshot.
+TERMINAL_CLASSES="alacritty st st-256color xterm xterm-256color kitty wezterm ctx-recall"
 
 mode=save
 all=0

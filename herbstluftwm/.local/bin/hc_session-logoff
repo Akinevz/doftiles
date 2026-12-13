@@ -61,7 +61,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-TERMINAL_CLASSES="alacritty st st-256color xterm xterm-256color kitty wezterm"
+TERMINAL_CLASSES="alacritty st st-256color xterm xterm-256color kitty wezterm ctx-recall"
 SELF_SESSION="${OPENCODE_SESSION_ID:-}"
 leftovers=0
 
@@ -151,36 +151,51 @@ if command -v opencode >/dev/null 2>&1 || [ -x "$HOME/.bun/bin/opencode" ]; then
         if [ -z "$in_window" ] && printf '%s' "$shown_titles" | grep -qxF -- "OC | $title"; then
             in_window=1
         fi
-        # a session is working while its last reply has no completion time
-        busy=$(timeout 30 "$opc" api session.message.list --param sessionID="$sid" 2>/dev/null \
-            | jq -r '[(.data // .)[] | select(.type == "assistant")] | .[-1]
-                     | if . == null then "idle" elif .time.completed then "idle" else "busy" end' 2>/dev/null)
-        [ "$busy" = busy ] || busy=idle
+        # a session is working while its busy timestamp is newer than its
+        # idle timestamp. (Inspecting the last assistant message is NOT
+        # reliable: a session is busy between tool calls and while a reply
+        # streams, yet the last completed message object already carries a
+        # completion time.) On any failure the state stays UNKNOWN and is
+        # treated as working, so a busy session is never misreported as idle.
+        busy=$(timeout 30 "$opc" api session.get --param sessionID="$sid" 2>/dev/null \
+            | jq -r 'if type == "object" and has("data") then .data else . end
+                     | if (.time | type) == "object" and ((.time.busy // null) | type) == "number" then
+                           (if .time.busy > (.time.idle // 0) then "busy" else "idle" end)
+                       else "unknown" end' 2>/dev/null)
+        case "$busy" in busy|idle) ;; *) busy=unknown ;; esac
 
         if [ -n "$in_window" ]; then
             shown=$((shown + 1))
             [ "$busy" = idle ] || shown_working=$((shown_working + 1))
-            state="idle"
+            where="shown"
         else
             hidden=$((hidden + 1))
             [ "$busy" = idle ] || hidden_working=$((hidden_working + 1))
-            state="idle, not shown in a window"
+            where="not shown in a window"
         fi
-        if [ "$busy" = idle ]; then
-            [ -n "$in_window" ] && printf '  shown, idle: %s\n' "$title"
-            continue
-        fi
+        case "$busy" in
+            idle)
+                [ -n "$in_window" ] && printf '  shown, idle: %s\n' "$title"
+                continue
+                ;;
+            unknown)
+                # the state could not be read; treat it as working so a busy
+                # session is never missed, but say so plainly
+                state="state unknown, treated as working"
+                ;;
+            *) state="working" ;;
+        esac
         if [ "$sid" = "$SELF_SESSION" ]; then
-            printf '  shown, working, left alone (this session): %s\n' "$title"
+            printf '  %s, working, left alone (this session): %s\n' "$where" "$title"
             continue
         fi
         if [ "$dry" -eq 1 ]; then
-            printf '  working, would be interrupted: %s (%s)\n' "$title" "$state"
+            printf '  %s, would be interrupted: %s (%s)\n' "$where" "$title" "$state"
             note_leftover "OpenCode session: $title"
             continue
         fi
         if timeout 30 "$opc" api session.interrupt --param sessionID="$sid" >/dev/null 2>&1; then
-            printf '  interrupted: %s (%s)\n' "$title" "$state"
+            printf '  interrupted: %s (%s, %s)\n' "$title" "$where" "$state"
         else
             printf '  could NOT be interrupted: %s\n' "$title"
             note_leftover "OpenCode session: $title"

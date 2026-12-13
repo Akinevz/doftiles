@@ -61,9 +61,8 @@ sync:
 checkout:
 	@git -C "$(DOTS)" submodule update --init --recursive "get/.local/share/got-source"
 
-# no pull: the checkout is FROZEN at the recorded pin — the submodule
-# update reasserts it; a bump is a manual git operation (the
-# upstream-owned nested-assets doctrine)
+# the checkout follows the published tip (make update moves every
+# submodule to the latest commit of its branch); nothing is pinned
 link:
 	@test -f "$(SUB_DIR)/got" || { echo "get: checkout missing $(SUB_DIR)/got" >&2; exit 2; }
 	@mkdir -p "$(LINK)" "$(SHARE)"

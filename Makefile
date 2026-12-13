@@ -95,7 +95,7 @@ DEPS_MAKEFILE = -C $(CURDIR)/$(1) --no-print-directory -f \
 	install all stow wm bashrc \
 	restow unstow clean status services-check services-start \
 	services-stop services-headless services-headless-drop \
-	restart update re-anchor ff-to-development describe help add-packages
+	restart update ff-to-development describe help add-packages
 
 # ── depends ────────────────────────────────────────────────────────────
 # PHASE 1 of the bootstrap: submodules at their tracked-branch tips
@@ -118,9 +118,9 @@ depends:
 	# stops at the first level — nested submodules are skipped (they
 	# take a very long time to update every time).
 	@if [ "$(SYNC)" = "0" ]; then \
-		echo "depends: SYNC=0 — the submodule sync/re-anchor is SKIPPED (building from the local checkouts)"; \
+		echo "depends: SYNC=0 — the submodule update is SKIPPED (building from the local checkouts)"; \
 	elif [ -n "$(SUB_DIRTY)" ]; then \
-		echo "depends: UNCOMMITTED changes — the submodule sync/re-anchor is SKIPPED (the local checkouts are the testable state)"; \
+		echo "depends: UNCOMMITTED changes — the submodule update is SKIPPED (the local checkouts are the testable state)"; \
 	elif [ -n "$(DEPS_SUBMODULES)" ]; then \
 		git submodule sync -- $(DEPS_SUBMODULES); \
 		git submodule update --init --remote -- $(DEPS_SUBMODULES); \
@@ -256,22 +256,19 @@ help:
 	@echo "  unstow     drop the wm.depends stack's links"
 	@echo "  clean      drop the wm.depends stack's links"
 	@echo "  update     sync-and-deploy: fetch + fast-forward to the"
-	@echo "      origin tip, submodule sync, build+install — never commits"
-	@echo "      (self-heals gitlink drift — see re-anchor; the build+stow"
+	@echo "      origin tip, every submodule to the latest published commit"
+	@echo "      of its branch, build+install — never commits (the build+stow"
 	@echo "      run only in the anchor checkout, doftiles.conf DOTS)"
-	@echo "  re-anchor  move every drifted submodule checkout onto its"
-	@echo "      recorded pin (the recorded-gitlink snapshot); refuses a"
-	@echo "      checkout carrying dirty files or unpushed commits"
 	@echo "  ff-to-development  developer flow: commit the local changes"
 	@echo "      (dots + submodules), rebase onto origin/main + each"
-	@echo "      submodule's tip, record the pins — never pushes;"
+	@echo "      submodule's tip — never pushes; no pins are recorded;"
 	@echo "      the user branch tracks origin/main (DEPLOY=0: no build)"
 	@echo "  describe   propose a commit message for the STAGED changes"
 	@echo "      (opencode run; read-only — commit and push yourself;"
 	@echo "      MODEL=<provider/model>, DESCRIBE_BYTES=<n>)"
 	@echo "  commit     on-deploy contribute: report + sync + publish"
 	@echo "      dots + submodules (branching only on conflicts)"
-	@echo "  force-upgrade  pull + healing clean + the depends re-anchor/rebuild"
+	@echo "  force-upgrade  pull + healing clean + the depends rebuild"
 	@echo "      + stow"
 	@echo "  livereload  restow unit pkgs, daemon-reload, per-unit reload"
 	@echo "  status     on-deploy check + services status + the credentials"
@@ -348,9 +345,8 @@ on-deploy:
 	@$(SELF) stow-on-deploy
 	@$(SELF) stow-depends
 
-# submodules — the REMOTE variant (the depends components build from
-# these checkouts): explicit only, the recorded-pins doctrine is the
-# default path.
+# submodules — every submodule to the latest published commit of its
+# branch (the same move `make update` runs; no checkout, no build).
 submodules:
 	git submodule update --init --remote
 
@@ -590,7 +586,7 @@ define USER_BRANCH_FLOW
 	u=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null); \
 	if [ -n "$$u" ] && [ "$$u" != "main" ]; then \
 		echo "update: working branch '$$u' found — rebasing onto origin/main"; \
-		git rebase origin/main || { echo "update: REBASE CONFLICT — the deploy stops here; resolve by hand (git status, then git rebase --continue) and re-run" >&2; exit 1; }; \
+		git rebase --autostash origin/main || { echo "update: REBASE CONFLICT — the deploy stops here; resolve by hand (git status, then git rebase --continue) and re-run" >&2; exit 1; }; \
 	else \
 		echo "update: on main — mainline fast-forward"; \
 		git merge --ff-only origin/main 2>/dev/null || git pull --rebase --autostash; \
@@ -615,60 +611,21 @@ DEPS_SUBMODULES := $(shell awk '!/^#/ && NF > 1 { for (i = 2; i <= NF; i++) prin
 # adapters' freshness guards compile whatever is on disk). Commit or
 # stash, then re-run the pull flows to fetch.
 TREE_DIRTY := $(shell git status --porcelain --untracked-files=no 2>/dev/null | head -1)
-SUB_DIRTY := $(strip $(foreach s,$(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy,$(shell test -d "$(s)" && git -C "$(s)" status --porcelain --untracked-files=no 2>/dev/null | head -1)$(shell test -d "$(s)" && git -C "$(s)" log --branches --not --remotes --oneline 2>/dev/null | head -1)))
-
-# RESIDUAL_SUBMODULES — the first-level submodules OUTSIDE the
-# configured scope: every .gitmodules path that is neither in
-# system.depends nor the on-deploy bootstrap (which the `on-deploy`
-# target owns). Under the deleted `pins` walk these were chased with
-# everything else; now they follow the lockstep doctrine instead:
-# the RECORDED gitlink (what origin main just fast-forwarded to) —
-# plain `submodule sync` + `submodule update --init`, never --remote
-# (an unrecorded tip would leave the superproject perpetually dirty),
-# never a commit. The RES_SUB_DIRTY guard skips loudly when a residual
-# checkout is dirty or carries unpushed commits — the same
-# drag-backward protection the manifest dance has.
-RESIDUAL_SUBMODULES := $(filter-out $(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy,$(shell git config --file $(CURDIR)/.gitmodules --list 2>/dev/null | grep -F '.path=' | cut -d= -f2))
-RES_SUB_DIRTY := $(strip $(foreach s,$(RESIDUAL_SUBMODULES),$(shell test -d "$(s)" && git -C "$(s)" status --porcelain --untracked-files=no 2>/dev/null | head -1)$(shell test -d "$(s)" && git -C "$(s)" log --branches --not --remotes --oneline 2>/dev/null | head -1)))
-
-# GITLINK DRIFT vs REAL DIRT (2026-12-13): SUB_DIRTY/RES_SUB_DIRTY are
-# deliberately coarse — they block the submodule dances whenever a
-# checkout holds ANY local state. But a checkout can sit off its
-# recorded pin with NO local work at all (the pin moved under it: a
-# pulled main recording rewritten commits, a content-identical rebase
-# whose tree the checkout already carried). That state is GITLINK
-# DRIFT — it LOOKS like uncommitted work in git status, blocks every
-# pull flow, and is exactly what the recorded-gitlink snapshot heals.
-# The drift-only condition below re-arms the snapshot over it; real
-# dirt (dirty submodule files, unpushed submodule commits, dots-tree
-# changes outside the gitlinks) still blocks, naming the re-anchor
-# escape hatch. SUB_WT_DIRTY never clobbers: `git submodule update`
-# refuses a checkout whose conflicting local files would be lost.
+# SUB_PATHS — every configured submodule path. The flows that stage
+# dots changes exclude them: a gitlink is git's bookkeeping, never a
+# change this repository commits on purpose.
 SUB_PATHS := $(shell git config --file $(CURDIR)/.gitmodules --list 2>/dev/null | grep -F '.path=' | cut -d= -f2)
-GITLINK_DRIFT := $(strip $(shell git submodule status 2>/dev/null | grep '^+' | cut -d' ' -f2))
-TREE_DIRTY_NOSUB := $(strip $(shell git status --porcelain --untracked-files=no -- . $(foreach p,$(SUB_PATHS),":(exclude)$(p)") 2>/dev/null | head -1))
-SUB_DIRTY_NAMES := $(strip $(foreach s,$(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy $(RESIDUAL_SUBMODULES),$(if $(shell test -d "$(s)" && git -C "$(s)" status --porcelain --untracked-files=no 2>/dev/null | head -1)$(shell test -d "$(s)" && git -C "$(s)" log --branches --not --remotes --oneline 2>/dev/null | head -1),$(s))))
-
-# TOUCH_MOVED — after a submodule snapshot, touch the tracked files of
-# every submodule whose checkout sha moved. Plumbing moves (recorded-pin
-# re-anchors, content-identical history rewrites) keep file mtimes —
-# git rewrites nothing when content matches — and the adapters'
-# freshness guards are mtime-based, so a moved checkout would deploy
-# stale until a manual FORCE=1. Requires sub_before captured before the
-# move (same pipeline, see update / re-anchor / ff-to-development).
-TOUCH_MOVED = sub_after=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
-	moved=$$(printf '%s\n' "$$sub_after" | grep -vxF -- "$$sub_before" | cut -d' ' -f2); \
-	for s in $$moved; do echo "touch: $$s — the checkout moved (plumbing keeps mtimes; the freshness guards are mtime-based)"; (cd "$$s" && git ls-files -z 2>/dev/null | xargs -0 -r touch --) 2>/dev/null || true; done; \
+SUB_DIRTY := $(strip $(foreach s,$(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy,$(shell test -d "$(s)" && git -C "$(s)" status --porcelain --untracked-files=no 2>/dev/null | head -1)$(shell test -d "$(s)" && git -C "$(s)" log --branches --not --remotes --oneline 2>/dev/null | head -1)))
 
 # DOTS_ANCHOR — the recorded install location (doftiles.conf DOTS, the
 # one special record): the checkout the on-deploy build+stow steps
 # belong to. A mirror/worktree checkout (e.g. the main worktree) is NOT
 # the anchor: on-deploy refuses it with "must run inside <anchor>", so
 # update's build+install there would die mid-flow AFTER doing its
-# useful snapshot work. Parse-time gate below: on the anchor (or with
-# no conf record) the build runs as before; elsewhere update snapshots
-# and points at the anchor. The closing stow FORCE=1 (2026-12-13) is
-# the "stowed binaries are only as fresh as the last stow" rule made
+# useful sync work. Parse-time gate below: on the anchor (or with no
+# conf record) the build runs as before; elsewhere update syncs and
+# points at the anchor. The closing stow FORCE=1 (2026-12-13) is the
+# "stowed binaries are only as fresh as the last stow" rule made
 # automatic: the adapters' freshness guards re-decide per package, so
 # the FORCE costs nothing when nothing moved, and the skipped binary
 # walk of a nothing-moved run can no longer hide a missing requirement.
@@ -677,87 +634,46 @@ ifeq ($(CURDIR),$(abspath $(DOTS_ANCHOR)))
 UPDATE_BUILD_FULL = $(SELF) depends SYNC=0; $(SELF) install YES=$(YES); $(SELF) stow FORCE=1
 UPDATE_BUILD_ONLY = $(SELF) depends SYNC=0; $(SELF) stow FORCE=1
 else
-UPDATE_BUILD_FULL = echo "update: this checkout is not the deployment anchor (recorded: $(DOTS_ANCHOR)) — the snapshot ran; the build+stow belongs there: (cd $(DOTS_ANCHOR) && make update)"
+UPDATE_BUILD_FULL = echo "update: this checkout is not the deployment anchor (recorded: $(DOTS_ANCHOR)) — the sync ran; the build+stow belongs there: (cd $(DOTS_ANCHOR) && make update)"
 UPDATE_BUILD_ONLY = $(UPDATE_BUILD_FULL)
 endif
 
-# update — the SYNC-AND-DEPLOY flow (2026-12): the sync phase is PLAIN
-# GIT (the origin-sync routing rule, 2026-11-28): USER_BRANCH_FLOW —
-# fetch, then the mainline fast-forward (a leftover working branch
-# rebases onto origin/main). NO contribute, NO pins, NEVER a commit —
-# update synchronises and deploys only; committing is the operator's
-# direct request (make commit / plain git). The state is ALWAYS checked
-# against origin's latest, and when anything moved the submodule sync +
-# the FULL build+install run (depends chases every configured submodule
-# to its tracked branch tip — the always-latest guarantee; its
-# SUB_DIRTY guard skips loudly when a checkout is dirty or unpushed).
-# The residual submodules (outside system.depends and the on-deploy
-# bootstrap) follow the RECORDED gitlink — plain submodule sync +
-# update --init, RES_SUB_DIRTY-guarded (see RESIDUAL_SUBMODULES).
+# update — the SYNC-AND-DEPLOY flow: this repository is the public
+# image of the project — what is published is what every machine
+# builds. The sync phase is PLAIN GIT (the origin-sync routing rule,
+# 2026-11-28): USER_BRANCH_FLOW — fetch, then the mainline
+# fast-forward (a leftover working branch rebases onto origin/main).
+# NO contribute, NEVER a commit — update synchronises and deploys
+# only; committing is the operator's direct request. EVERY submodule
+# then moves to the LATEST PUBLISHED COMMIT of its tracked branch
+# (git submodule update --init --remote: the .gitmodules branch, else
+# the remote's default branch) — one level, the same always-latest
+# rule `depends` applies. No submodule is pinned: the gitlinks the
+# superproject records are git's bookkeeping, never the deploy source,
+# so there is no drift to detect, heal or re-record. A checkout
+# carrying uncommitted changes is left exactly as it is (git refuses
+# to discard it) and the flow stops on it: commit, push or stash
+# inside the submodule, then re-run. When the dots HEAD moved the
+# FULL build+install runs; otherwise the submodule build only.
 # Toolchain assurance only when a check says missing (a headless update
 # must not demand a root grant for a no-op).
-#
 update:
 	@head_before=$$(git rev-parse HEAD); \
 	$(USER_BRANCH_FLOW); \
-	sub_before=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
-	if [ -n "$(TREE_DIRTY)$(SUB_DIRTY)" ] || [ -n "$(RES_SUB_DIRTY)" ]; then \
-		if [ -z "$(TREE_DIRTY_NOSUB)$(SUB_DIRTY)$(RES_SUB_DIRTY)" ] && [ -n "$(GITLINK_DRIFT)" ]; then \
-			echo "update: gitlink drift only — $(words $(GITLINK_DRIFT)) submodule(s) off the recorded pins ($(GITLINK_DRIFT)) — the recorded-gitlink snapshot heals this"; \
-			git submodule sync; \
-			git submodule update --init; \
-			$(TOUCH_MOVED) \
-			still=$$(git submodule status 2>/dev/null | grep '^+' | cut -d' ' -f2 | tr '\n' ' '); \
-			[ -z "$$still" ] || { echo "update: still off-pin after the snapshot: $$still — a recorded pin may not exist in its submodule's remote (a dangling sha: re-record the real tip, e.g. make ff-to-development) — the deploy stops here" >&2; exit 1; }; \
-		else \
-			echo "update: local uncommitted/unpushed changes — the submodules are left as-is (off-pin checkouts with real work: commit/push or record the pins with make ff-to-development; gitlink drift alone: make re-anchor)"; \
-		fi; \
-	else \
-		echo "update: submodules — sync + update to the recorded gitlinks (the origin snapshot)"; \
-		git submodule sync; \
-		git submodule update --init; \
-		$(TOUCH_MOVED) \
+	echo "update: submodules — every checkout to the latest published commit of its branch"; \
+	if ! git submodule update --init --remote; then \
+		echo "update: a submodule checkout did not move — it carries uncommitted changes; git left it as-is (commit, push or stash inside it, then re-run)" >&2; \
+		exit 1; \
 	fi; \
 	if [ "$$(git rev-parse HEAD)" != "$$head_before" ]; then \
-		echo "update: state moved — rebuild/redeploy"; \
+		echo "update: dots moved — rebuild/redeploy"; \
 		$(UPDATE_BUILD_FULL); \
 	else \
-		echo "update: nothing moved — the submodule build only"; \
+		echo "update: dots unchanged — the submodule build only"; \
 		$(UPDATE_BUILD_ONLY); \
 	fi; \
 	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --check || $(SELF) bun FORCE=$(FORCE); \
 	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --check || $(SELF) rustup FORCE=$(FORCE)
-
-# re-anchor — heal GITLINK DRIFT deliberately: move every submodule
-# checkout onto its RECORDED gitlink (the recorded-gitlink snapshot the
-# update flow runs). For the case update's drift-heal refuses: real
-# work elsewhere in the tree, or the operator wants the re-anchor alone.
-# A checkout carrying dirty files or UNPUSHED commits is REFUSED —
-# moving it would strand that work under the detached HEAD the snapshot
-# leaves (ff-to-development's checkout -B would then orphan it):
-# commit or push there first, or record the pins. Moved checkouts'
-# sources are touched so the adapters' mtime freshness guards see it.
-re-anchor:
-	@if [ -n "$(SUB_DIRTY_NAMES)" ]; then \
-		echo "re-anchor: refused — submodule checkout(s) carry dirty files or unpushed commits: $(SUB_DIRTY_NAMES)"; \
-		echo "re-anchor: commit/push there first, or record the pins (make ff-to-development)"; \
-		exit 2; \
-	fi; \
-	if [ -z "$(GITLINK_DRIFT)" ]; then \
-		echo "re-anchor: no gitlink drift — every checkout sits on its recorded pin"; \
-	else \
-		echo "re-anchor: $(words $(GITLINK_DRIFT)) submodule(s) off the recorded pins: $(GITLINK_DRIFT)"; \
-		sub_before=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
-		git submodule sync; \
-		git submodule update --init; \
-		$(TOUCH_MOVED) \
-		drift_left=$$(git submodule status 2>/dev/null | grep '^+' | cut -d' ' -f2 | tr '\n' ' '); \
-		if [ -n "$$drift_left" ]; then \
-			echo "re-anchor: still off-pin (a checkout refused the move — resolve inside it): $$drift_left"; \
-		else \
-			echo "re-anchor: every checkout sits on its recorded pin"; \
-		fi; \
-	fi
 
 # ff-to-development — the DEVELOPER flow (the counterpart of update):
 # receive the bleeding edge of every repo and leave the tree READY TO
@@ -773,10 +689,13 @@ re-anchor:
 #      attach the checkout to its tracked branch (the .gitmodules
 #      branch, else the upstream default, else main), then rebase that
 #      branch onto origin/<branch> — the tip + the local work on top
-#   5. dots: RECORD the new submodule commits (the gitlinks) as one
-#      "pins:" commit, so the branch describes the exact snapshot
-#   6. build + stow from the rebased checkouts (SYNC=0: nothing is
+#   5. build + stow from the rebased checkouts (SYNC=0: nothing is
 #      moved or reset under the local work)
+# NO PINS: nothing stages a submodule gitlink — the sweep (step 2)
+# excludes every submodule path, there is no "pins:" commit, and the
+# checkouts stand at the published tips + the local work. The
+# superproject gitlinks are git bookkeeping, never the deploy source
+# (update moves every submodule to its latest published commit).
 # The sweep commit messages (steps 2 + 4) are written by the make
 # describe prompt (DESCRIBE_RUN, one opencode call per sweep — dots +
 # each dirty submodule): the staged diff decides the wording, so a bare
@@ -799,7 +718,7 @@ ff-to-development:
 	fi; \
 	git branch --set-upstream-to=origin/main "$$cur" >/dev/null; \
 	echo "ff-to-development: '$$cur' tracks origin/main"; \
-	git add -u; \
+	git add -u -- . $(foreach p,$(SUB_PATHS),":(exclude)$(p)"); \
 	for f in $$(git ls-files -o --exclude-standard); do \
 		[ -e "$$f/.git" ] || git add -- "$$f"; \
 	done; \
@@ -817,9 +736,6 @@ ff-to-development:
 	fi; \
 	echo "ff-to-development: rebasing $$cur onto origin/main"; \
 	git rebase origin/main; \
-	sub_before=$$(git submodule status 2>/dev/null | grep -v '^-' | cut -c2- | cut -d' ' -f1,2); \
-	git submodule sync; \
-	git submodule update --init; \
 	git submodule foreach --quiet ' \
 		b=$$(git config -f "$(CURDIR)/.gitmodules" --get submodule."$$name".branch 2>/dev/null); \
 		[ -n "$$b" ] || { b=$$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); b=$${b#origin/}; }; \
@@ -846,15 +762,12 @@ ff-to-development:
 		if git rev-parse -q --verify "origin/$$b" >/dev/null; then \
 			out=$$(git rebase "origin/$$b" 2>&1) || { \
 				echo "$$out" >&2; \
-				echo "ff-to-development: REBASE CONFLICT in $$sm_path — resolve there and: git rebase --continue; then (in dots) git add $$sm_path; then re-run make ff-to-development" >&2; \
+				echo "ff-to-development: REBASE CONFLICT in $$sm_path — resolve there and: git rebase --continue; then re-run make ff-to-development" >&2; \
 				exit 1; }; \
 			echo "ff-to-development: $$sm_path — $$b at $$(git rev-parse --short HEAD), origin/$$b at $$(git rev-parse --short origin/$$b)"; \
 		else \
 			echo "ff-to-development: $$sm_path — no origin/$$b on the remote (not rebased)"; \
 		fi; true'; \
-	git add -- $$(git submodule foreach --quiet 'echo $$sm_path' | grep -v '^Entering\|^path='); \
-	git diff --cached --quiet || { git commit -q -m "pins: submodules at their origin tips (ff-to-development)"; echo "ff-to-development: recorded the new submodule commits"; }; \
-	$(TOUCH_MOVED) \
 	echo "ff-to-development: $$cur is ready — review, then: git push -u origin $$cur  (merge request against main)"; \
 	if [ "$(DEPLOY)" != "0" ]; then $(SELF) stow SYNC=0; fi
 

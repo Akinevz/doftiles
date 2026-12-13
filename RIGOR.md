@@ -231,3 +231,10 @@
   snapshot work; the build+stow now gate to the anchor (doftiles.conf
   DOTS) and point there. Recorded as doctrine, not a finding: the
   anchor split is by design (RIGOR.md layout, 2026-12-07).
+- 2026-12-13: the pin scope above is RETIRED by operator decision. No
+  submodule is pinned any more — every flow moves each submodule to
+  the latest published commit of its branch (`git submodule update
+  --init --remote`), and the recorded-gitlink snapshot, re-anchor,
+  gitlink-drift detection and the source-touching were removed from
+  the Makefile. P1 and P3 describe machinery that no longer exists;
+  the guards named there were removed with it.

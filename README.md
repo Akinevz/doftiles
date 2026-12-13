@@ -122,7 +122,7 @@ git push origin kine         # the user branch is pushed like any other
 There are two ways to receive work, and they answer different questions:
 
 ```bash
-make update   # THE SNAPSHOT — what main agrees is usable:
+make update   # THE PUBLISHED STATE — what every machine builds:
               #   fetch, then:
               #     user branch exists → git rebase origin/main  (the machine's
               #       personalization replays on top of the latest mainline)
@@ -138,21 +138,22 @@ make ff-to-development   # THE BLEEDING EDGE — the latest main of every repo:
                          #   commit the local changes (dots, then each
                          #     submodule onto its own branch)
                          #   rebase dots onto origin/main and each submodule
-                         #     onto its branch tip; record the new submodule
-                         #     commits as a "pins:" commit
+                         #     onto its branch tip (no pins are recorded)
                          #   build + stow from the rebased checkouts
                          #   NEVER pushes: review, then
                          #     git push -u origin kine   # merge request vs main
 ```
 
 A rebase conflict is the only hand-intervention point: resolve it,
-`git rebase --continue` (in a submodule: also `git add <submodule>` in
-`~/dots`), and re-run. There is no skip-worktree anywhere — the working
-tree stays clean, and `git status` tells the truth.
+`git rebase --continue`, and re-run. There is no skip-worktree anywhere.
+No submodule is pinned: a checkout that moved past the gitlink the
+superproject recorded shows as a modified gitlink in `git status` — that
+is git's bookkeeping, never work waiting for a commit.
 
-`make update` leaves the submodules untouched (and says so) while
-anything is uncommitted or unpushed — commit it, or let
-`make ff-to-development` commit it for you. The sweep commits get their
+`make update` moves every submodule to its published tip; a checkout
+with uncommitted changes is left as it is and the flow stops on it —
+commit, push or stash inside the submodule. `make ff-to-development`
+can commit it for you. The sweep commits get their
 messages from the `make describe` prompt (opencode): the staged diff
 decides the wording, a describe failure falls back to the fixed text,
 and `DESCRIBE=0` forces the fallback. `DEPLOY=0` skips the closing
@@ -166,8 +167,8 @@ build+stow of `ff-to-development`.
 | `on-deploy`      | sync the on-deploy sources, rebuild the binary when stale, deploy it via stow (see above) |
 | `toolchain`      | `on-deploy toolchain --bun` — the language toolchains the per-package Makefiles build with (`YES=1` runs non-interactively; `on-deploy toolchain --check` fails fast, installing nothing) |
 | `install` / `wm` / `all` | configure, conflict-safe restow (`preserve --only $(stow.depends)`), the per-package rules, and `stow -R` of the `stow.depends` stack |
-| `update`         | the snapshot: fetch, rebase the user branch onto `origin/main` (or fast-forward main), every submodule at its recorded commit, then build + install |
-| `ff-to-development` | the bleeding edge: commit the local changes (dots + submodules; each sweep message written by the `make describe` prompt, fixed text on failure or `DESCRIBE=0`), rebase onto `origin/main` and each submodule's branch tip, record the pins, build + stow — never pushes (`DEPLOY=0` skips the build) |
+| `update`         | fetch, rebase the user branch onto `origin/main` (or fast-forward main), every submodule at the latest published commit of its branch, then build + install — nothing is pinned |
+| `ff-to-development` | the bleeding edge: commit the local changes (dots + submodules; each sweep message written by the `make describe` prompt, fixed text on failure or `DESCRIBE=0`), rebase onto `origin/main` and each submodule's branch tip (no pins recorded), build + stow — never pushes (`DEPLOY=0` skips the build) |
 | `services-*`     | `services.depends` unit control via `on-deploy services` (`check`/`start`/`stop`/`restart`; non-interactive runs require `YES=1`) |
 | `status`         | the `check` + `services status` + credentials reminder                                       |
 

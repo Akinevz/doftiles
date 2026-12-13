@@ -52,23 +52,19 @@ devcontainer (`~/development`).
 12. **Interactive sudo from the agent**: spawn a terminal
     (`launch_alacritty --urgent --bind -d ~/dots`) and ask the user
     to run the MAKE RECIPE — never the raw system command.
-13. **Gitlink drift heals on pull** — `make update` self-heals
-    checkouts sitting off their recorded pins when gitlink drift is
-    the only dirt; real work keeps the skip + the `make re-anchor`
-    escape hatch (re-anchor refuses checkouts carrying dirty files or
-    unpushed commits — commit/push or record the pins first). A
-    checkout left on a rewritten-away pin reads as "uncommitted work"
-    and blocks every pull flow — never hand-commit it.
+13. **No submodule is pinned** — this repo is the public image of the
+    project: every flow moves each submodule to the latest published
+    commit of its tracked branch (`git submodule update --remote`).
+    Never stage a submodule gitlink on purpose or add pin/drift/re-sync
+    machinery; a modified gitlink in `git status` is git bookkeeping.
 14. **Version bumps ride the feature commit** — bump the submodule's
     version manifest as part of the feature work; a squash/clobber
     rewrite strips a follow-up bump and the deployed binary's
     `--version` stops matching its content. After any history
-    rewrite, check the manifest survived. `update` /
-    `ff-to-development` touch moved checkouts' tracked sources so the
-    mtime freshness guards see plumbing moves (identical content
-    keeps mtimes; the guards cannot see a rewritten sha otherwise).
+    check the manifest survived; a content-identical rewrite keeps
+    mtimes, so the mtime freshness guards need `FORCE=1` to see it.
 15. **Builds anchor to the recorded dots checkout** (`doftiles.conf`
-    `DOTS`): from a mirror/worktree checkout, `make update` snapshots
+    `DOTS`): from a mirror/worktree checkout, `make update` syncs
     and points at the anchor — the build+stow belong there. `make
     stow-<pkg>` only relinks; `FORCE=1` builds through the package
     adapter first (stow alone never rebuilds).
@@ -79,11 +75,9 @@ devcontainer (`~/development`).
 - `make stow` / `make restow` — restow all WM_PACKAGES
 - `make stow-<pkg>` / `make unstow-<pkg>` — single package
   (`stow-<pkg> FORCE=1` builds through the adapter before relinking)
-- `make update` — fetch + ff + submodule snapshot + rebuild
-  (self-heals gitlink drift; the build+stow run in the anchor
-  checkout — a mirror/worktree checkout snapshots and points there)
-- `make re-anchor` — move drifted submodule checkouts onto their
-  recorded pins (refuses dirty/unpushed submodule work)
+- `make update` — fetch + ff + every submodule to its latest published
+  commit + rebuild (the build+stow run in the anchor checkout — a
+  mirror/worktree checkout syncs and points there)
 - `make livereload` — restow units + daemon-reload + herbstclient reload
 - `make status` — check + services + credentials reminder
 - `make help` — full recipe listing

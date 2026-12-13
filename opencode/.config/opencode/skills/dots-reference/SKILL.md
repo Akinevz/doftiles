@@ -48,13 +48,13 @@ Every manifest is ONE file (stows, wm, system, services):
   branches are SHORT-LIVED.
 - **The update flow**: `make update` fetches, then mainline
   fast-forward (or rebase on a leftover working branch).
-- **Two receive flows (2026-12)**: `make update` = SNAPSHOT (recorded
-  gitlinks; self-heals GITLINK DRIFT — checkouts sitting off their
-  pins with no local work — and gates its build+stow to the ANCHOR
-  checkout, `doftiles.conf` DOTS). `make ff-to-development` =
-  BLEEDING EDGE (branch tips, commits local changes, never pushes;
-  touches moved submodule sources so the mtime freshness guards see
-  plumbing moves).
+- **No submodule is pinned (2026-12-13)**: this repository is the public
+  image of the project — every flow moves each submodule to the LATEST
+  PUBLISHED COMMIT of its tracked branch. The gitlinks in the tree are
+  git's bookkeeping, never the deploy source; nothing records, detects
+  or heals pins. `make update` gates its build+stow to the ANCHOR
+  checkout (`doftiles.conf` DOTS). `make ff-to-development` =
+  BLEEDING EDGE (branch tips, commits local changes, never pushes).
 
 Layer contents:
 - stows — package list; `WM_PACKAGES` walks it
@@ -83,11 +83,10 @@ Layer contents:
 - `make all` / `stow` / `wm` / `restow` — same recipe: restow WM_PACKAGES.
 - `make stow-<pkg>` / `unstow-<pkg>` / `depends-<pkg>` — single package through on-deploy (`stow-<pkg> FORCE=1` runs the package adapter build first — stow alone only relinks).
 - `make unstow` / `clean` — drop WM_PACKAGES links.
-- `make update` — SYNC-AND-DEPLOY: plain git (fetch + ff), submodules to recorded gitlinks, full build+install if anything moved. GITLINK DRIFT (checkouts off their pins with no local work) self-heals; real dirt keeps the skip. The build+install run only in the ANCHOR checkout (`doftiles.conf` DOTS) — a mirror/worktree checkout snapshots and points there.
-- `make re-anchor` — move every drifted submodule checkout onto its recorded pin; refuses a checkout carrying dirty files or unpushed commits (moving it would strand the work under the detached HEAD).
-- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. Sweep commit messages come from the describe prompt (DESCRIBE_RUN); the fixed "dots: local changes (ff-to-development)" text is the fallback (opencode missing/failing, DESCRIBE=0). `DEPLOY=0` skips build. Touches moved submodule sources (mtime guards cannot see plumbing moves — identical content keeps mtimes).
+- `make update` — SYNC-AND-DEPLOY: plain git (fetch + ff), then `git submodule update --init --remote` — every submodule at the latest published commit of its branch; a checkout with uncommitted changes is left as-is and the flow stops. Full build+install when dots moved, else the submodule build. The build+install run only in the ANCHOR checkout (`doftiles.conf` DOTS) — a mirror/worktree checkout syncs and points there.
+- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. Sweep commit messages come from the describe prompt (DESCRIBE_RUN); the fixed "dots: local changes (ff-to-development)" text is the fallback (opencode missing/failing, DESCRIBE=0). `DEPLOY=0` skips build. Records no pins: the dots sweep excludes submodule paths and there is no pins commit.
 - `make commit` — DEPRECATED (see origin-sync routing rule).
-- `make force-upgrade` — fetch + ff + submodule re-anchor + healing clean + rebuild + configure gate + stow.
+- `make force-upgrade` — fetch + ff + healing clean + rebuild + configure gate + stow.
 - `make livereload` — check gate + restow units + daemon-reload + per-unit reload.
 - `make status` — on-deploy check + services status + credentials reminder.
 - `make services-check` — daemon-reload + `enable --now --no-block` in order; first it stops every user unit whose file is gone (a package unstowed from under it) — a unit `services.depends` lists is never stopped. `services-start`/`services-stop`/`restart` require `YES=1` non-interactively.
@@ -103,11 +102,9 @@ contract consumed by `on-deploy managed <pkg>`. Artifacts land in
 
 **Freshness guards**: expensive steps skip when up to date. `FORCE=1`
 forces them all. Wall-clock: `make install` 35.7→10.3s, `make status`
-13.3→3.1s. Caveat (2026-12-13): the guards are mtime-based — a
-plumbing move (recorded-pin re-anchor, content-identical history
-rewrite) keeps mtimes and reads "up to date" over stale content. The
-receive flows touch moved checkouts' tracked sources after every
-snapshot; a manual rewrite outside those flows needs `FORCE=1`.
+13.3→3.1s. Caveat: the guards are mtime-based — a content-identical
+history rewrite keeps mtimes and reads "up to date" over stale content;
+`FORCE=1` rebuilds regardless.
 
 ## Deployment doctrine
 
@@ -202,7 +199,7 @@ NOT stowed, NOT tracked by dots git, never enters any deploy flow.
 5. **herbst autostart uses `hsetroot`** (not `xsetroot`).
 6. **Rofi dmenu gotchas**: icon placeholders need `element-icon { size: 0; }`; pango markup unreliable in dmenu mode.
 7. **herbstutil is a real global npm package**. Trust policy: `bun pm trust -g herbstutil bun`.
-8. **Submodules track upstream branches** (.gitmodules `branch = main`). Routine flows use RECORDED commits; only `ff-to-development` follows branch tips. After any history rewrite, check the checkout sits on the pin and the version manifest survived.
+8. **Submodules track upstream branches** (.gitmodules `branch = main`). Nothing is pinned: every flow moves each submodule to the latest published commit of its branch. After any history rewrite, check the version manifest survived.
 9. **polyframes owns the rofi menus** (tags, hidden, windows, launch, switcher-menu, window-menu).
 10. **`herbctl once`** = typed one-shot `hc rule once`; at least one criterion required. Use `--cmd '<string>'` for flag-like tokens.
 11. **Submodule versioning**: don't burn the minor on small patches. Minor = real features; patch = tweaks. The bump RIDES the feature commit — a follow-up bump is the first thing a squash/clobber rewrite strips (polyframes 2026-12-13: the "dependencies" squash shipped v2.6.1 content under a 2.6.0 manifest).

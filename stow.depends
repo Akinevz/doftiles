@@ -10,7 +10,6 @@ herbstluftwm
 herbstutil
 himalaya
 mutt
-novnc
 oama
 on-deploy
 opencode
@@ -18,10 +17,8 @@ polkit
 polybar
 polyframes
 polytags
-poolside
 shell
 system-theme
 wsl
 x11vnc
-xrdp
 xvfb

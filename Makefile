@@ -261,7 +261,8 @@ help:
 	@echo "      run only in the anchor checkout, doftiles.conf DOTS)"
 	@echo "  ff-to-development  developer flow: commit the local changes"
 	@echo "      (dots + submodules), rebase onto origin/main + each"
-	@echo "      submodule's tip — never pushes; no pins are recorded;"
+	@echo "      submodule's tip — never pushes; the moved submodule"
+	@echo "      references ride inside the described sweep commit;"
 	@echo "      the user branch tracks origin/main (DEPLOY=0: no build)"
 	@echo "  describe   propose a commit message for the STAGED changes"
 	@echo "      (opencode run; read-only — commit and push yourself;"
@@ -611,10 +612,6 @@ DEPS_SUBMODULES := $(shell awk '!/^#/ && NF > 1 { for (i = 2; i <= NF; i++) prin
 # adapters' freshness guards compile whatever is on disk). Commit or
 # stash, then re-run the pull flows to fetch.
 TREE_DIRTY := $(shell git status --porcelain --untracked-files=no 2>/dev/null | head -1)
-# SUB_PATHS — every configured submodule path. The flows that stage
-# dots changes exclude them: a gitlink is git's bookkeeping, never a
-# change this repository commits on purpose.
-SUB_PATHS := $(shell git config --file $(CURDIR)/.gitmodules --list 2>/dev/null | grep -F '.path=' | cut -d= -f2)
 SUB_DIRTY := $(strip $(foreach s,$(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy,$(shell test -d "$(s)" && git -C "$(s)" status --porcelain --untracked-files=no 2>/dev/null | head -1)$(shell test -d "$(s)" && git -C "$(s)" log --branches --not --remotes --oneline 2>/dev/null | head -1)))
 
 # DOTS_ANCHOR — the recorded install location (doftiles.conf DOTS, the
@@ -649,8 +646,8 @@ endif
 # (git submodule update --init --remote: the .gitmodules branch, else
 # the remote's default branch) — one level, the same always-latest
 # rule `depends` applies. No submodule is pinned: the gitlinks the
-# superproject records are git's bookkeeping, never the deploy source,
-# so there is no drift to detect, heal or re-record. A checkout
+# deploy source, so there is no drift to detect, heal or re-record;
+# moved references are saved by the operator's own commit only. A checkout
 # carrying uncommitted changes is left exactly as it is (git refuses
 # to discard it) and the flow stops on it: commit, push or stash
 # inside the submodule, then re-run. When the dots HEAD moved the
@@ -681,8 +678,12 @@ update:
 # the operator's `git push`). DEPLOY=0 skips the closing build+stow.
 #   1. dots: on main, create/switch to the USER branch (id -un); set
 #      its upstream to origin/main (the merge-request base)
-#   2. dots: COMMIT the local modifications (tracked changes + the
-#      untracked files; ignored paths and embedded repos stay out)
+#   2. dots: move every submodule to its published tip (a checkout with
+#      uncommitted changes stays and is handled in step 4), then COMMIT
+#      the local modifications (tracked changes + the untracked files;
+#      ignored paths and embedded repos stay out). The moved submodule
+#      references ride INSIDE this described commit — one commit, one
+#      message; there is no separate "pins:" commit
 #   3. dots: rebase the user branch onto origin/main (a CONFLICT is the
 #      volition point: resolve, git rebase --continue, re-run)
 #   4. every submodule: COMMIT its local modifications onto a branch,
@@ -691,11 +692,10 @@ update:
 #      branch onto origin/<branch> — the tip + the local work on top
 #   5. build + stow from the rebased checkouts (SYNC=0: nothing is
 #      moved or reset under the local work)
-# NO PINS: nothing stages a submodule gitlink — the sweep (step 2)
-# excludes every submodule path, there is no "pins:" commit, and the
-# checkouts stand at the published tips + the local work. The
-# superproject gitlinks are git bookkeeping, never the deploy source
-# (update moves every submodule to its latest published commit).
+# No pin machinery: no drift detection, no re-anchor, no source
+# touching, no separate pins commit. Submodule references are saved
+# only as part of the operator's own described commit; `make update`
+# always moves every submodule to its latest published commit.
 # The sweep commit messages (steps 2 + 4) are written by the make
 # describe prompt (DESCRIBE_RUN, one opencode call per sweep — dots +
 # each dirty submodule): the staged diff decides the wording, so a bare
@@ -718,7 +718,8 @@ ff-to-development:
 	fi; \
 	git branch --set-upstream-to=origin/main "$$cur" >/dev/null; \
 	echo "ff-to-development: '$$cur' tracks origin/main"; \
-	git add -u -- . $(foreach p,$(SUB_PATHS),":(exclude)$(p)"); \
+	git submodule update --init --remote || echo "ff-to-development: a submodule with uncommitted changes was not moved (it is handled below)"; \
+	git add -u; \
 	for f in $$(git ls-files -o --exclude-standard); do \
 		[ -e "$$f/.git" ] || git add -- "$$f"; \
 	done; \

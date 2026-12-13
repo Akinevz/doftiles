@@ -51,8 +51,9 @@ Every manifest is ONE file (stows, wm, system, services):
 - **No submodule is pinned (2026-12-13)**: this repository is the public
   image of the project — every flow moves each submodule to the LATEST
   PUBLISHED COMMIT of its tracked branch. The gitlinks in the tree are
-  git's bookkeeping, never the deploy source; nothing records, detects
-  or heals pins. `make update` gates its build+stow to the ANCHOR
+  deploy source. No pin, drift or re-sync machinery; a moved
+  submodule reference is saved only inside the operator's own described
+  commit. `make update` gates its build+stow to the ANCHOR
   checkout (`doftiles.conf` DOTS). `make ff-to-development` =
   BLEEDING EDGE (branch tips, commits local changes, never pushes).
 
@@ -84,7 +85,7 @@ Layer contents:
 - `make stow-<pkg>` / `unstow-<pkg>` / `depends-<pkg>` — single package through on-deploy (`stow-<pkg> FORCE=1` runs the package adapter build first — stow alone only relinks).
 - `make unstow` / `clean` — drop WM_PACKAGES links.
 - `make update` — SYNC-AND-DEPLOY: plain git (fetch + ff), then `git submodule update --init --remote` — every submodule at the latest published commit of its branch; a checkout with uncommitted changes is left as-is and the flow stops. Full build+install when dots moved, else the submodule build. The build+install run only in the ANCHOR checkout (`doftiles.conf` DOTS) — a mirror/worktree checkout syncs and points there.
-- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. Sweep commit messages come from the describe prompt (DESCRIBE_RUN); the fixed "dots: local changes (ff-to-development)" text is the fallback (opencode missing/failing, DESCRIBE=0). `DEPLOY=0` skips build. Records no pins: the dots sweep excludes submodule paths and there is no pins commit.
+- `make ff-to-development` — developer receive flow: commits on user's behalf, moves submodules to branch tips, NEVER pushes. Sweep commit messages come from the describe prompt (DESCRIBE_RUN); the fixed "dots: local changes (ff-to-development)" text is the fallback (opencode missing/failing, DESCRIBE=0). `DEPLOY=0` skips build. Moves every submodule to its published tip before the sweep, so the moved submodule references ride inside the described sweep commit; there is no separate pins commit.
 - `make commit` — DEPRECATED (see origin-sync routing rule).
 - `make force-upgrade` — fetch + ff + healing clean + rebuild + configure gate + stow.
 - `make livereload` — check gate + restow units + daemon-reload + per-unit reload.

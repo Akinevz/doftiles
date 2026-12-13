@@ -138,17 +138,19 @@ make ff-to-development   # THE BLEEDING EDGE — the latest main of every repo:
                          #   commit the local changes (dots, then each
                          #     submodule onto its own branch)
                          #   rebase dots onto origin/main and each submodule
-                         #     onto its branch tip (no pins are recorded)
+                         #     onto its branch tip; the moved submodule references
+                         #     ride inside the sweep commit
                          #   build + stow from the rebased checkouts
                          #   NEVER pushes: review, then
                          #     git push -u origin kine   # merge request vs main
 ```
 
 A rebase conflict is the only hand-intervention point: resolve it,
-`git rebase --continue`, and re-run. There is no skip-worktree anywhere.
-No submodule is pinned: a checkout that moved past the gitlink the
-superproject recorded shows as a modified gitlink in `git status` — that
-is git's bookkeeping, never work waiting for a commit.
+`git rebase --continue`, and re-run. There is no skip-worktree anywhere. A submodule that moved past the
+reference recorded in the tree shows as modified in `git status`; stage it
+with its feature commit (`git add -u`) so the position is saved, or leave
+it — `make update` moves every submodule to the latest published commit
+regardless.
 
 `make update` moves every submodule to its published tip; a checkout
 with uncommitted changes is left as it is and the flow stops on it —
@@ -168,7 +170,7 @@ build+stow of `ff-to-development`.
 | `toolchain`      | `on-deploy toolchain --bun` — the language toolchains the per-package Makefiles build with (`YES=1` runs non-interactively; `on-deploy toolchain --check` fails fast, installing nothing) |
 | `install` / `wm` / `all` | configure, conflict-safe restow (`preserve --only $(stow.depends)`), the per-package rules, and `stow -R` of the `stow.depends` stack |
 | `update`         | fetch, rebase the user branch onto `origin/main` (or fast-forward main), every submodule at the latest published commit of its branch, then build + install — nothing is pinned |
-| `ff-to-development` | the bleeding edge: commit the local changes (dots + submodules; each sweep message written by the `make describe` prompt, fixed text on failure or `DESCRIBE=0`), rebase onto `origin/main` and each submodule's branch tip (no pins recorded), build + stow — never pushes (`DEPLOY=0` skips the build) |
+| `ff-to-development` | the bleeding edge: commit the local changes (dots + submodules; each sweep message written by the `make describe` prompt, fixed text on failure or `DESCRIBE=0`), rebase onto `origin/main` and each submodule's branch tip and saves the moved submodule references inside the sweep commit, build + stow — never pushes (`DEPLOY=0` skips the build) |
 | `services-*`     | `services.depends` unit control via `on-deploy services` (`check`/`start`/`stop`/`restart`; non-interactive runs require `YES=1`) |
 | `status`         | the `check` + `services status` + credentials reminder                                       |
 

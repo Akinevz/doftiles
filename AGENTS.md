@@ -55,8 +55,10 @@ devcontainer (`~/development`).
 13. **No submodule is pinned** — this repo is the public image of the
     project: every flow moves each submodule to the latest published
     commit of its tracked branch (`git submodule update --remote`).
-    Never stage a submodule gitlink on purpose or add pin/drift/re-sync
-    machinery; a modified gitlink in `git status` is git bookkeeping.
+    No pin, drift or re-sync machinery and no separate pins commit: a
+    moved submodule reference is saved only inside your own described
+    commit (`git add -u` after `make submodules`, or ff-to-development,
+    which moves the submodules before its sweep).
 14. **Version bumps ride the feature commit** — bump the submodule's
     version manifest as part of the feature work; a squash/clobber
     rewrite strips a follow-up bump and the deployed binary's

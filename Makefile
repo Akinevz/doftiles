@@ -589,7 +589,7 @@ define USER_BRANCH_FLOW
 	u=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null); \
 	if [ -n "$$u" ] && [ "$$u" != "main" ]; then \
 		echo "update: working branch '$$u' found — rebasing onto origin/main"; \
-		git rebase origin/main; \
+		git rebase origin/main || { echo "update: REBASE CONFLICT — the deploy stops here; resolve by hand (git status, then git rebase --continue) and re-run" >&2; exit 1; }; \
 	else \
 		echo "update: on main — mainline fast-forward"; \
 		git merge --ff-only origin/main 2>/dev/null || git pull --rebase --autostash; \

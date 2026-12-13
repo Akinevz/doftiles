@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# hc_wake-workstation — power on the workstation over the LAN (Wake-on-LAN).
+#
+# The packet is sent from the Windows side: the ai_time wrapper in OneDrive
+# (C:\Users\kine\OneDrive) runs ai_time.ps1 through powershell.exe, which
+# builds the magic packet (the target MAC is defined there) and broadcasts
+# it on the local subnet. The wrapper refers to .\ai_time.ps1 relatively,
+# so it must run from its own directory — this command cds into
+# /mnt/c/Users/kine/OneDrive first, which makes it work from anywhere.
+#
+# On success the PowerShell script prints "sent from <ip> to <broadcast>";
+# a non-zero exit means the packet did not go out.
+
+set -euo pipefail
+
+ONEDRIVE=/mnt/c/Users/kine/OneDrive
+
+if [ ! -x "$ONEDRIVE/ai_time" ]; then
+    printf 'hc_wake-workstation: %s/ai_time not found — is this a WSL host with OneDrive mounted?\n' "$ONEDRIVE" >&2
+    exit 1
+fi
+
+cd "$ONEDRIVE"
+exec ./ai_time

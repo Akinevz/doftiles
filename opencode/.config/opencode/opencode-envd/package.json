@@ -1,7 +1,0 @@
-{
-  "name": "opencode-envd",
-  "version": "1.0.0",
-  "description": "Loads the dots env.d package's dotenv secrets into the OpenCode server process.",
-  "type": "module",
-  "main": "index.ts"
-}

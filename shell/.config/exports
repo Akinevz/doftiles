@@ -21,6 +21,7 @@ export BUNPATH="${HOME}/.bun/bin"
 export PATH="$LOCAL_BIN:$BUNPATH:$PATH"
 
 # Terminal preference for mail notifications
+export GPG_TTY="$(tty)"
 export TERMINAL="alacritty"
 export TERMINAL_launch="herbctl terminal -d ."
 

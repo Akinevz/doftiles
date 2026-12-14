@@ -1,4 +1,5 @@
 herbstluftwm herbstclient polyframes polybar rofi hsetroot xset dunst notify-send jq rg fzf gh batcat btop mutt pcmanfm gdebi paplay seahorse dclock xarchiver xclip glxinfo pavucontrol celluloid polkit-agent Xwayland Xvfb vncviewer dwm x11vnc sxhkd xdotool podman
+
 # the hc_silly-window sandbox: a dwm instance inside an hlwm frame —
 # Xvfb sized by the focused frame, dwm, x11vnc, the viewer window,
 # and the sxhkd/xdotool dynamic-bind layer (no dwm recompilation)

@@ -120,7 +120,7 @@ DEPS_MAKEFILE = -C $(CURDIR)/$(1) --no-print-directory -f \
 # (`depends` syncs submodules — a surprising result for a bare `make`).
 .DEFAULT_GOAL := help
 
-.PHONY: depends bootstrap trust toolchain submodules bun rustup force-upgrade configure livereload \
+.PHONY: depends bootstrap force-upgrade configure livereload \
 	depends-% sources-% \
 	on-deploy \
 	install reinstall all stow wm bashrc \
@@ -130,25 +130,32 @@ DEPS_MAKEFILE = -C $(CURDIR)/$(1) --no-print-directory -f \
 	retire-removed stow-status install-status update-status rebuild-status
 
 # ── depends ────────────────────────────────────────────────────────────
-# PHASE 1 of the bootstrap: submodules at their tracked-branch tips
-# (branch = main/master in .gitmodules), then the
-# bootstrap deployable (the Makefile: bun-ensure through npm when
-# even bun is missing + build + link:: the router swaps + stows the
-# depends package). ONLY on-deploy — nothing else: it cannot start the
-# platform toolchains yet.
-# depends — named after the *.depends manifests it services: restore
-# any pull-pending personal manifests (pop + re-skip — the stash half
-# runs inline in the pull targets, update / force-upgrade), then the
-# submodule sync + update to each tracked-branch tip + the on-deploy
-# bootstrap build.
+# The single entry point for all dependency assurance: toolchain
+# metapackages (bun, rustup), the on-deploy binary, trust grants for
+# every adapter that declares a trust: target, and the system.depends
+# submodule walk. Each step is idempotent and skips when current.
+#
+# The order:
+#   1. TOOLCHAIN METAPACKAGES — bun (via npm) and rustup (via apt):
+#      their adapter Makefiles under depends/.local/share/depends/
+#      run BEFORE on-deploy exists (the bootstrap route).
+#   2. SUBMODULE SYNC — manifest-scoped (system.depends paths only);
+#      skipped with SYNC=0 or when submodules carry uncommitted changes.
+#   3. ON-DEPLOY BUILD — the binary from its checkout, stowed into
+#      ~/.local/bin; freshness-guarded (skips when sources unchanged).
+#   4. TRUST SWEEP — every adapter Makefile that declares a trust:
+#      target gets it run (global bun trust grants, etc.).
+#   5. ADAPTER INSTALL — on-deploy depends --install walks the
+#      system.depends packages (sync + build + install per adapter).
 depends:
-	# MANIFEST-SCOPED: system.depends is the source of truth — only the
-	# configured submodule paths are synced/updated; a package dropped
-	# from the manifests is not chased here (its checkout stays local
-	# and untouched). ALWAYS LATEST, ONE LEVEL ONLY: --remote pulls
-	# each submodule's branch tip; the bare (non-recursive) update
-	# stops at the first level — nested submodules are skipped (they
-	# take a very long time to update every time).
+	@echo "depends: toolchain metapackages"
+	@for tc in bun rustup; do \
+		mf="depends/.local/share/depends/$$tc/Makefile"; \
+		if [ -f "$$mf" ]; then \
+			$(MAKE) -C depends --no-print-directory -f ".local/share/depends/$$tc/Makefile" build || exit 1; \
+		fi; \
+	done
+	@echo "depends: submodule sync"
 	@if [ "$(SYNC)" = "0" ]; then \
 		echo "depends: SYNC=0 — the submodule update is SKIPPED (building from the local checkouts)"; \
 	elif [ -n "$(SUB_DIRTY)" ]; then \
@@ -159,18 +166,25 @@ depends:
 	else \
 		echo "depends: no submodules configured (system.depends is empty)"; \
 	fi
-	# REATTACH TO the tracked branch: --remote leaves detached HEADs (the
-	# checkout is at the branch tip, but the submodule HEAD is not a branch) —
-	# attach each MANIFEST-SCOPED submodule's HEAD to its tracked branch
-	# (the tracked branch of this repo's own submodules; the upstream's
-	# branch is the default branch of the remote — resolved via the
-	# remote HEAD) so the next commit/push inside the checkout lands on
-	# the branch, not a detached HEAD. Only the FIRST-level submodules are
-	# touched (the deep nested ones stay detached — upstream's asset
-	# submodules). NOTE the $$ escapes: unescaped $(...) was eaten by
-	# make and every checkout silently fell back to main.
 	git submodule foreach --quiet 'case " $(DEPS_SUBMODULES) " in *" $$sm_path "*) b=$$(git config -f .gitmodules --get submodule."$$displaypath".branch 2>/dev/null); [ -n "$$b" ] || b=main; git checkout -q -B "$$b" 2>/dev/null; true;; esac'
 	@$(SELF) on-deploy
+	@echo "depends: trust sweep"
+	@for pkg in $(WM_PACKAGES); do \
+		mf="$$pkg/.local/share/depends/$$pkg/Makefile"; \
+		[ -f "$$mf" ] || continue; \
+		grep -q "^trust:" "$$mf" || continue; \
+		$(MAKE) -C "$$pkg" --no-print-directory -f ".local/share/depends/$$pkg/Makefile" trust || \
+			echo "depends: trust FAILED for $$pkg (continuing)" >&2; \
+	done
+	@for tc in bun rustup; do \
+		mf="depends/.local/share/depends/$$tc/Makefile"; \
+		[ -f "$$mf" ] || continue; \
+		grep -q "^trust:" "$$mf" || continue; \
+		$(MAKE) -C depends --no-print-directory -f ".local/share/depends/$$tc/Makefile" trust || \
+			echo "depends: trust FAILED for $$tc (continuing)" >&2; \
+	done
+	@echo "depends: adapter install"
+	@$(TIMEOUT_CMD) $(ONDEPLOY_BIN) depends --install $(F)
 
 # sudo — the pre-flight grant: the root-check lives here (recipes that
 # need root depend on this target). As root we just proceed; otherwise
@@ -191,52 +205,10 @@ sudo:
 		exit 2; \
 	fi
 
-# bootstrap — PHASE 2: the toolchain recipes (bun + rustup; each
-# queries through on-deploy and installs via the system package
-# manager only when absent), then the bun postinstall trust steps, and
-# the configured system.depends walk (sync + build + install per
-# package Makefile). Explicit chain: make depends bootstrap install
-bootstrap: depends bun rustup
-	@$(SELF) trust
-	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) depends --install $(F)
-
-# bun / rustup — the toolchain recipes (DISPENSABLE in-name file-style
-# targets: deliberately NOT in .PHONY, though no file `bun`/`rustup`
-# exists at the repo root — they re-run every make, and the --check
-# query makes an installed toolchain a cheap no-op). The install goes
-# through the system package manager (on-deploy's `<target>.deploy`
-# walk), which needs root: the sudo prerequisite collects the grant
-# UPFRONT (a clean TTY before anything runs) and ERRORS OUT (never
-# hangs) when it cannot be obtained — sudo-via-make fails on purpose.
-bun:
-	@if $(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --check; then \
-		echo "bun: present (skip)"; \
-	else \
-		$(SELF) sudo || exit 1; \
-		$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --yes $(F); \
-	fi
-
-rustup:
-	@if $(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --check; then \
-		echo "rustup: present (skip)"; \
-	else \
-		$(SELF) sudo || exit 1; \
-		$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --yes $(F); \
-	fi
-
-# trust — the bun postinstall policy steps for every checked-out bun
-# submodule: per-checkout local trust + the global untrusted set. The
-# logic lives in the herbstutil adapter (it owns the artifact).
-trust:
-	@$(MAKE) $(call DEPS_MAKEFILE,herbstutil) trust-local trust-global
-
-# toolchain — the language toolchains alone (the migrated flow: run
-# after make depends): composed of the per-toolchain verbs, BOTH
-# checked (each verb: the --check query first, the system install only
-# when absent — the FORCE knob feeds --yes/-f).
-toolchain: depends
-	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --check || $(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --yes $(F)
-	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --check || $(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --yes $(F)
+# bootstrap — alias for depends (the old bootstrap chain is folded into
+# the depends target: toolchains + submodules + on-deploy + trust +
+# adapter install — all in one idempotent pass).
+bootstrap: depends
 
 # configure — the reconfiguration gate for force-upgrade (before stow):
 # on an upgrade the deployment knobs may have changed — offer the TUI
@@ -256,18 +228,12 @@ configure:
 # help — the recipe listing
 help:
 	@echo "recipes:"
-	@echo "  depends    manifest-scoped submodule sync + on-deploy deploy"
-	@echo "  bootstrap  depends + bun + rustup (+ the trust steps)"
-	@echo "  bun        ensure the bun toolchain: --check query first, sudo-gated"
-	@echo "      install when absent"
-	@echo "  rustup     ensure the rustup toolchain: --check query first, sudo-gated"
-	@echo "      install when absent"
-	@echo "  trust      the bun postinstall policy steps (herbstutil package)"
-	@echo "  toolchain  depends + both toolchain recipes (each --check first)"
+	@echo "  depends    all dependency assurance: toolchains (bun, rustup),"
+	@echo "      submodule sync, on-deploy build, trust sweep, adapter install"
+	@echo "  bootstrap  alias for depends"
 	@echo "  configure  the reconfiguration gate: TUI menu on a tty, else"
 	@echo "      FORCE=1 or error"
 	@echo "  on-deploy  rebuild the binary from its checkout + stow the package"
-	@echo "  submodules  submodule update --init --recursive --remote"
 	@echo "  install    OFFLINE: configure + wm.depends binary walk +"
 	@echo "      preserve + packages install (no sync)"
 	@echo "  reinstall  SYNCING: pull + on-deploy rebuild + full install"
@@ -472,11 +438,6 @@ on-deploy:
 	@# the package artifact for the same reason)
 	@$(SELF) stow-on-deploy
 	@$(SELF) stow-depends
-
-# submodules — every submodule to the latest published commit of its
-# branch (the same move `make update` runs; no checkout, no build).
-submodules:
-	git submodule update --init --remote
 
 # ── stowing ───────────────────────────────────────────────────────────
 # install — OFFLINE install: configure, verify wm.depends binaries,
@@ -831,9 +792,7 @@ update:
 		echo "update: a submodule checkout did not move — it carries uncommitted changes; git left it as-is (commit, push or stash inside it, then re-run)" >&2; \
 		exit 1; \
 	fi; \
-	echo "update: sync complete — run 'make rebuild' to build and deploy, or 'make stow' to restow from disk"; \
-	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --check || $(SELF) bun FORCE=$(FORCE); \
-	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --check || $(SELF) rustup FORCE=$(FORCE)
+	echo "update: sync complete — run 'make rebuild' to build and deploy, or 'make stow' to restow from disk"
 
 # ff-to-development — the DEVELOPER flow (the counterpart of update):
 # rebase the user's staged changes onto the latest origin/main and
@@ -843,18 +802,22 @@ update:
 #
 # The flow (each step uses the user's pre-existing staging):
 #   1. PREFLIGHT: refuse if untracked or unstaged files exist
-#   2. dots: on main, create/switch to the USER branch; set its
+#   2. SYNC: stash the staged index, run make update (sync-only:
+#      fetch + ff + submodules to latest), restore the index
+#   3. dots: on main, create/switch to the USER branch; set its
 #      upstream to origin/main
-#   3. submodules: for each configured submodule with staged changes,
+#   3. dots: on main, create/switch to the USER branch; set its
+#      upstream to origin/main
+#   4. submodules: for each configured submodule with staged changes,
 #      describe (make describe) + commit the staged set, rebase onto
 #      origin/<branch>, push if clean
-#   4. dots: describe (make describe) + commit the staged set (the
+#   5. dots: describe (make describe) + commit the staged set (the
 #      submodule gitlinks ride this commit), rebase onto origin/main
-#   5. if the working tree is NOT clean after all commits: bail —
+#   6. if the working tree is NOT clean after all commits: bail —
 #      the user has more changes to stage; re-run when ready
-#   6. if the working tree IS clean: push submodules, push dots,
+#   7. if the working tree IS clean: push submodules, push dots,
 #      checkout main, ff-merge the user branch, leave clean on main
-#   7. DEPLOY=0 skips the closing build+stow
+#   8. DEPLOY=0 skips the closing build+stow
 ff-to-development:
 	@set -e; \
 	user=$$(id -un); \
@@ -871,7 +834,15 @@ ff-to-development:
 		echo "$$unstaged" | sed 's/^/  /' >&2; \
 		exit 2; \
 	fi; \
-	git fetch origin; \
+	echo "ff-to-development: sync — stashing index, running make update"; \
+	git stash push --keep-index -q -m "ff-to-development: staged index" 2>/dev/null; \
+	stashed=$$?; \
+	$(SELF) update || { \
+		echo "ff-to-development: make update FAILED — restoring index" >&2; \
+		[ $$stashed -eq 0 ] && git stash pop -q 2>/dev/null; \
+		exit 1; \
+	}; \
+	[ $$stashed -eq 0 ] && git stash pop -q 2>/dev/null; \
 	cur=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true); \
 	if [ -z "$$cur" ]; then \
 		echo "ff-to-development: detached HEAD — checkout a branch first" >&2; exit 2; \
@@ -882,7 +853,6 @@ ff-to-development:
 	fi; \
 	git branch --set-upstream-to=origin/main "$$cur" >/dev/null; \
 	echo "ff-to-development: '$$cur' tracks origin/main"; \
-	git submodule update --init --remote || echo "ff-to-development: a submodule with uncommitted changes was not moved (it is handled below)"; \
 	failed=0; \
 	git submodule foreach --quiet ' \
 		b=$$(git config -f "$(CURDIR)/.gitmodules" --get submodule."$$name".branch 2>/dev/null); \
@@ -892,9 +862,13 @@ ff-to-development:
 		if ! git diff --cached --quiet 2>/dev/null; then \
 			echo "ff-to-development: $$sm_path — committing staged changes"; \
 			msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
-			git commit -q -m "$${msg:-$$sm_path: local changes (ff-to-development)}" \
-				&& echo "ff-to-development: $$sm_path — committed (message via describe)" \
-				|| echo "ff-to-development: $$sm_path — committed (fallback message)"; \
+			if [ -z "$$msg" ]; then \
+				echo "ff-to-development: describe FAILED for $$sm_path — cannot commit without a message (is opencode available?)" >&2; \
+				exit 2; \
+			fi; \
+			git commit -q -m "$$msg" \
+				|| { echo "ff-to-development: commit FAILED in $$sm_path" >&2; exit 1; }; \
+			echo "ff-to-development: $$sm_path — committed (message via describe)"; \
 		fi; \
 		git checkout -q -B "$$b" || { echo "ff-to-development: cannot attach $$sm_path to $$b — left as-is" >&2; exit 1; }; \
 		if git rev-parse -q --verify "origin/$$b" >/dev/null; then \
@@ -909,12 +883,13 @@ ff-to-development:
 	if ! git diff --cached --quiet; then \
 		echo "ff-to-development: dots — committing staged changes"; \
 		msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
-		git commit -q -m "$${msg:-dots: local changes (ff-to-development)}"; \
-		if [ -n "$$msg" ]; then \
-			echo "ff-to-development: committed the local changes in dots (message via describe)"; \
-		else \
-			echo "ff-to-development: committed the local changes in dots (fallback message)"; \
+		if [ -z "$$msg" ]; then \
+			echo "ff-to-development: describe FAILED for dots — cannot commit without a message (is opencode available?)" >&2; \
+			exit 2; \
 		fi; \
+		git commit -q -m "$$msg" \
+			|| { echo "ff-to-development: commit FAILED in dots" >&2; exit 1; }; \
+		echo "ff-to-development: committed the local changes in dots (message via describe)"; \
 	fi; \
 	echo "ff-to-development: rebasing $$cur onto origin/main"; \
 	git rebase origin/main || { echo "ff-to-development: REBASE CONFLICT — resolve, then: git rebase --continue; re-run make ff-to-development" >&2; exit 1; }; \
@@ -1014,25 +989,12 @@ force-upgrade:
 	@$(SELF) configure
 	@$(SELF) stow
 
-# depends-% — ONE submodule package install (make depends-bat,
-# depends-herbctl, depends-herbstutil, depends-polyframes — any
-# package in system.depends or the pkg-only adapters; an unknown name
-# fails inside the walk with the misconfiguration report). The bulk
-# walk (depends --install)
-# silently assumes its prerequisites; the explicit verb honors them:
-#   1. the on-deploy binary exists (a fresh clone: `make depends` first)
-#   2. the package's toolchain REALLY works — the --check query fails
-#      LOUDLY pointing at `make bun`/`make rustup` (their sudo grant is
-#      inherent to the system install) instead of a cryptic mid-build
-#      "could not choose a version of cargo" error
-#   3. only then the scoped walk (synced, --only <pkg>, FORCE-threaded)
+# depends-% — ONE submodule package install (make depends-herbctl,
+# depends-herbstutil, depends-polyframes — any package in system.depends;
+# an unknown name fails inside the walk). The prerequisite ensures
+# on-deploy exists and toolchains are present (via make depends).
 depends-%:
 	@if [ ! -x "$(ONDEPLOY_BIN)" ]; then $(SELF) depends; fi
-	@tool=bun; \
-	if ! $(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --$$tool --check; then \
-		echo "depends-$*: $$tool missing — run make $$tool" >&2; \
-		exit 2; \
-	fi
 	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) depends --install --only "$*" $(F)
 
 # herbst (Alias=x-window-manager) is a bulletproof reload: the WM binary

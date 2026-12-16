@@ -34,7 +34,7 @@ export FORCE DRY M
 
 .DEFAULT_GOAL := all
 .PHONY: all toolchain build deps-dir deps-install compile link \
-        purge-bun-global install-source install uninstall status
+        purge-bun-global install-source install uninstall status trust
 
 # ── the default: build + link ("make; make install" cadence) ───────────
 all: build link purge-bun-global
@@ -97,6 +97,13 @@ purge-bun-global:
 	else \
 		echo "herbstutil: no bun global copy present"; \
 	fi
+
+# ── trust — the bun global trust grant for herbstutil's postinstall ────
+# (bunli generate runs as the postinstall; bun blocks it until trusted)
+trust:
+	@bun pm trust -g herbstutil >/dev/null 2>&1 \
+		&& echo "herbstutil: trusted -g herbstutil" \
+		|| echo "herbstutil: -g trust nothing to grant"
 
 # ── toolchain (defer) ──────────────────────────────────────────────────
 toolchain:

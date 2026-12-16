@@ -60,6 +60,105 @@
 > `make rebuild` builds and deploys, and `make ff-to-development`
 > commits + pushes your staged changes through the user-branch workflow.
 
+## Maintaining your own dots
+
+The day-to-day workflow is three commands: `update` pulls,
+`ff-to-development` publishes, and `rebuild` does everything.
+
+### Publishing changes — `make ff-to-development`
+
+Stage the files you want to publish with `git add`, then run:
+
+```bash
+cd ~/dots
+git add -u                    # or targeted: git add Makefile herbctl/...
+make ff-to-development        # commit, sync, rebase, push, merge to main
+```
+
+The flow, step by step:
+
+1. **Preflight** — refuses if any files are untracked or unstaged.  Stage
+   everything or gitignore it first.
+2. **Branch** — on `main`, creates/switches to the user branch (`id -un`,
+   e.g. `kine`), tracking `origin/main`.
+3. **Commit submodules** — for each submodule with staged changes, generates
+   a commit message via `make describe` (opencode) and commits.  A describe
+   failure **aborts** — there is no automatic fallback message.
+4. **Commit dots** — same describe + commit for the dots repo.  The
+   submodule gitlinks ride this commit.
+5. **Sync** — runs `make update` (fetch + fast-forward + submodules to
+   latest).  The working tree is clean because we just committed.
+6. **Rebase** — each submodule onto its `origin/<branch>`, then the user
+   branch onto `origin/main`.
+7. **If NOT clean** — bail.  Stage the remaining changes and re-run.
+8. **If clean** — push submodules, push dots, checkout `main`, fast-forward
+   merge the user branch, delete it, leave clean on `main`.
+
+`DEPLOY=0` skips the closing stow.  A rebase conflict is the only
+hand-intervention point: resolve it, `git rebase --continue`, re-run.
+
+### Syncing — `make update`
+
+Sync-only: fetch the repo, fast-forward/rebase the working branch onto
+`origin/main`, move every configured submodule to its branch tip.  No
+build, no deploy.  A checkout with uncommitted changes is left as it is
+and the flow stops on it — commit, push or stash inside the submodule.
+
+```bash
+make update                   # sync only
+make rebuild                  # then build + install + stow
+```
+
+### Building and deploying — `make rebuild`
+
+The full pipeline in one command: `make update` + build every adapter
+from source + install system dependencies + restow all stow.depends
+packages.  Replaces the old `make update FORCE=1`.
+
+```bash
+make rebuild                  # sync + build (freshness-guarded) + deploy
+make rebuild FORCE=1          # sync + forced full recompile + deploy
+```
+
+### Offline operations — `make stow` / `make install`
+
+Work on whatever is already on disk, with no network access:
+
+```bash
+make stow                     # relink stow.depends packages from disk
+make install                  # configure + binary walk + packages install
+make build                    # compile adapter packages from local checkouts
+```
+
+Their syncing counterparts pull first:
+
+```bash
+make restow                   # pull + build + restow
+make reinstall                # pull + on-deploy rebuild + full install
+```
+
+### The verbs
+
+| Recipe           | Effect                                                                                       |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `depends`        | all dependency assurance in one pass: toolchain metapackages (bun via npm, rustup via apt), manifest-scoped submodule sync, on-deploy build, trust sweep (every adapter with a `trust:` target), adapter install |
+| `bootstrap`      | alias for `depends` |
+| `on-deploy`      | sync the on-deploy sources, rebuild the binary when stale, deploy it via stow |
+| `stow` / `all` / `wm` | **OFFLINE** — stow from disk (no build, no sync): relinks the `stow.depends` packages from whatever is currently on disk |
+| `install`        | **OFFLINE** — configure + wm.depends binary walk + preserve + per-package install rules (no sync) |
+| `build`          | **OFFLINE** — compile every `stow.depends` adapter package from the local checkouts |
+| `restow`         | **SYNCING** — pull + build + restow: syncs the repo and submodules, rebuilds, then restows |
+| `reinstall`      | **SYNCING** — pull + on-deploy rebuild + full install flow |
+| `update`         | **SYNC-ONLY** — fetch, rebase/ff the user branch onto `origin/main`, move every configured submodule to its branch tip — no build, no deploy |
+| `rebuild`        | **FULL PIPELINE** — update + build + install + stow: the single command that syncs everything to latest, compiles from source, and redeploys (`FORCE=1` bypasses all freshness guards) |
+| `ff-to-development` | the developer publish flow: preflight (refuse untracked/unstaged) → commit staged changes in submodules then dots (describe via opencode; no fallback) → `make update` → rebase onto origin → push + ff-merge to main if clean, bail if not (`DEPLOY=0` skips the stow) |
+| `services-*`     | `services.depends` unit control via `on-deploy services` (`check`/`start`/`stop`/`restart`; non-interactive runs require `YES=1`) |
+| `status`         | the `check` + `services status` + credentials reminder                                       |
+
+---
+
+## About
+
 dots is a GNU Stow–based dotfiles repository for a
 [herbstluftwm](https://herbstluftwm.org)–centered Linux environment. The
 system deploy — the `on-deploy` binary — is implemented in the
@@ -84,16 +183,15 @@ anything before it exists.
   VcXsrv/X11; the `DISPLAY=localhost:0.0` convention holds everywhere) and
   devcontainers
 
-## Deployment
+## First-time deployment
 
 The deployment is an explicit chain; each step is idempotent and safe to
 re-run:
 
 ```bash
 cd ~/dots
-make bootstrap    # deploy on-deploy: submodule checkouts, the binary, stow depends, bun trust
-make toolchain    # on-deploy toolchain --bun (or --rustup for the rust side)
-make rebuild      # full pipeline: update + build + install + stow
+make depends                  # toolchains, submodule sync, on-deploy, trust, adapters
+make rebuild                  # full pipeline: update + build + install + stow
 ```
 
 ### Windows 11 Pro WSL2: VcXsrv prerequisite
@@ -181,74 +279,6 @@ git branch --show-current    # → kine (after the first personalization)
 git push origin kine         # the user branch is pushed like any other
 ```
 
-There are two ways to receive work, and they answer different questions:
-
-```bash
-make update   # SYNC-ONLY — fetch the repo, fast-forward/rebase,
-              #   move every configured submodule to its latest
-              #   published commit.  No build, no deploy.
-              #   Run 'make rebuild' afterwards to build and deploy.
-```
-
-```bash
-make rebuild  # THE FULL PIPELINE — update + build + install + stow:
-              #   sync the repo and all submodules (make update),
-              #   rebuild on-deploy, compile every adapter from source,
-              #   install system dependencies, restow everything.
-              #   Replaces the old 'make update FORCE=1'.
-              #   FORCE=1 bypasses all freshness guards.
-```
-
-```bash
-make ff-to-development   # THE DEVELOPER PUBLISH FLOW:
-                         #   refuses if any files are untracked or unstaged
-                         #   (stage everything first, or gitignore it)
-                         #   describe + commit staged changes in each
-                         #     submodule, then in dots (messages via
-                         #     make describe / opencode)
-                         #   rebase the user branch onto origin/main
-                         #   if the working tree is clean: push
-                         #     submodules, push dots, checkout main,
-                         #     ff-merge the user branch, leave clean
-                         #   if NOT clean: bail — stage the rest and re-run
-                         #   DEPLOY=0 skips the closing stow
-```
-
-A rebase conflict is the only hand-intervention point: resolve it,
-`git rebase --continue`, and re-run. There is no skip-worktree anywhere. A submodule that moved past the
-reference recorded in the tree shows as modified in `git status`; stage it
-with its feature commit (`git add -u`) so the position is saved, or leave
-it — `make update` moves every submodule to the latest published commit
-regardless.
-
-`make update` moves every submodule to its published tip; a checkout
-with uncommitted changes is left as it is and the flow stops on it —
-commit, push or stash inside the submodule. `make ff-to-development`
-operates on exactly what you staged with `git add` — it never
-auto-stages. It refuses if any files are untracked or have unstaged
-modifications (stage everything or gitignore it first). The commit
-messages are written by `make describe` (opencode): the staged diff
-decides the wording; a describe failure falls back to fixed text, and
-`DESCRIBE=0` forces the fallback. `DEPLOY=0` skips the closing stow.
-
-### The verbs
-
-| Recipe           | Effect                                                                                       |
-| ---------------- | -------------------------------------------------------------------------------------------- |
-| `bootstrap`      | submodule checkouts tracking their upstream branches (`branch = main` in .gitmodules), the on-deploy binary when missing, `stow depends`, the bun-trust steps |
-| `on-deploy`      | sync the on-deploy sources, rebuild the binary when stale, deploy it via stow (see above) |
-| `toolchain`      | `on-deploy toolchain --bun` — the language toolchains the per-package Makefiles build with (`YES=1` runs non-interactively; `on-deploy toolchain --check` fails fast, installing nothing) |
-| `stow` / `all` / `wm` | **OFFLINE** — stow from disk (no build, no sync): relinks the `stow.depends` packages from whatever is currently on disk |
-| `install`        | **OFFLINE** — configure + wm.depends binary walk + preserve + per-package install rules (no sync) |
-| `build`          | **OFFLINE** — compile every `stow.depends` adapter package from the local checkouts |
-| `restow`         | **SYNCING** — pull + build + restow: syncs the repo and submodules, rebuilds, then restows |
-| `reinstall`      | **SYNCING** — pull + on-deploy rebuild + full install flow |
-| `update`         | **SYNC-ONLY** — fetch, rebase/ff the user branch onto `origin/main`, move every configured submodule to its branch tip — no build, no deploy |
-| `rebuild`        | **FULL PIPELINE** — update + build + install + stow: the single command that syncs everything to latest, compiles from source, and redeploys (`FORCE=1` bypasses all freshness guards) |
-| `ff-to-development` | the developer publish flow: commit staged changes (describe + commit in submodules then dots), rebase onto `origin/main`, push + merge to main if clean, bail if not (`DEPLOY=0` skips the stow) |
-| `services-*`     | `services.depends` unit control via `on-deploy services` (`check`/`start`/`stop`/`restart`; non-interactive runs require `YES=1`) |
-| `status`         | the `check` + `services status` + credentials reminder                                       |
-
 ## The per-package depends scheme
 
 `on-deploy depends` drives every stow package that ships
@@ -309,8 +339,7 @@ notify-send, jq, rg, fzf, gh, batcat, btop): `on-deploy install` verifies
 each and installs the missing ones through the `<target>.deploy` scripts
 (binary name → package resolved via the platform's package-manager search —
 e.g. `batcat` resolves to the apt package `bat`). The language toolchains
-install through the platform package manager when missing — bun through
-`on-deploy toolchain --bun` and the rust toolchain through
-`on-deploy toolchain --rustup`; `--check` verifies without installing.
+are installed as metapackages through `make depends` — bun via npm and
+rustup via the system package manager.
 
-For contributing, see [AGENTS.md](AGENTS.md). It is a guide for coding agents, not a deployment guide. To deploy, follow the Deployment section above; for the design notes, start at [docs/README.md](docs/README.md).
+For contributing, see [AGENTS.md](AGENTS.md). It is a guide for coding agents, not a deployment guide. To deploy, follow the First-time deployment section above; for the design notes, start at [docs/README.md](docs/README.md).

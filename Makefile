@@ -802,22 +802,20 @@ update:
 #
 # The flow (each step uses the user's pre-existing staging):
 #   1. PREFLIGHT: refuse if untracked or unstaged files exist
-#   2. SYNC: stash the staged index, run make update (sync-only:
-#      fetch + ff + submodules to latest), restore the index
-#   3. dots: on main, create/switch to the USER branch; set its
+#   2. BRANCH: on main, create/switch to the USER branch; set its
 #      upstream to origin/main
-#   3. dots: on main, create/switch to the USER branch; set its
-#      upstream to origin/main
-#   4. submodules: for each configured submodule with staged changes,
-#      describe (make describe) + commit the staged set, rebase onto
-#      origin/<branch>, push if clean
-#   5. dots: describe (make describe) + commit the staged set (the
-#      submodule gitlinks ride this commit), rebase onto origin/main
-#   6. if the working tree is NOT clean after all commits: bail —
-#      the user has more changes to stage; re-run when ready
-#   7. if the working tree IS clean: push submodules, push dots,
-#      checkout main, ff-merge the user branch, leave clean on main
-#   8. DEPLOY=0 skips the closing build+stow
+#   3. COMMIT submodules: for each with staged changes, describe +
+#      commit the staged set
+#   4. COMMIT dots: describe + commit the staged set (the submodule
+#      gitlinks ride this commit)
+#   5. SYNC: make update (fetch + ff + submodules to latest) — the
+#      working tree is clean because we just committed
+#   6. REBASE: the user branch onto origin/main; each submodule onto
+#      its origin/<branch>
+#   7. if the working tree is NOT clean: bail — stage the rest
+#   8. if clean: push submodules, push dots, checkout main, ff-merge
+#      the user branch, leave clean on main
+#   9. DEPLOY=0 skips the closing build+stow
 ff-to-development:
 	@set -e; \
 	user=$$(id -un); \
@@ -834,15 +832,6 @@ ff-to-development:
 		echo "$$unstaged" | sed 's/^/  /' >&2; \
 		exit 2; \
 	fi; \
-	echo "ff-to-development: sync — stashing index, running make update"; \
-	git stash push --keep-index -q -m "ff-to-development: staged index" 2>/dev/null; \
-	stashed=$$?; \
-	$(SELF) update || { \
-		echo "ff-to-development: make update FAILED — restoring index" >&2; \
-		[ $$stashed -eq 0 ] && git stash pop -q 2>/dev/null; \
-		exit 1; \
-	}; \
-	[ $$stashed -eq 0 ] && git stash pop -q 2>/dev/null; \
 	cur=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true); \
 	if [ -z "$$cur" ]; then \
 		echo "ff-to-development: detached HEAD — checkout a branch first" >&2; exit 2; \
@@ -853,12 +842,8 @@ ff-to-development:
 	fi; \
 	git branch --set-upstream-to=origin/main "$$cur" >/dev/null; \
 	echo "ff-to-development: '$$cur' tracks origin/main"; \
-	failed=0; \
+	echo "ff-to-development: committing staged changes in submodules"; \
 	git submodule foreach --quiet ' \
-		b=$$(git config -f "$(CURDIR)/.gitmodules" --get submodule."$$name".branch 2>/dev/null); \
-		[ -n "$$b" ] || { b=$$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); b=$${b#origin/}; }; \
-		[ -n "$$b" ] || b=main; \
-		git fetch -q origin || echo "ff-to-development: FETCH FAILED in $$sm_path — using the last-known origin/$$b"; \
 		if ! git diff --cached --quiet 2>/dev/null; then \
 			echo "ff-to-development: $$sm_path — committing staged changes"; \
 			msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
@@ -869,16 +854,6 @@ ff-to-development:
 			git commit -q -m "$$msg" \
 				|| { echo "ff-to-development: commit FAILED in $$sm_path" >&2; exit 1; }; \
 			echo "ff-to-development: $$sm_path — committed (message via describe)"; \
-		fi; \
-		git checkout -q -B "$$b" || { echo "ff-to-development: cannot attach $$sm_path to $$b — left as-is" >&2; exit 1; }; \
-		if git rev-parse -q --verify "origin/$$b" >/dev/null; then \
-			out=$$(git rebase "origin/$$b" 2>&1) || { \
-				echo "$$out" >&2; \
-				echo "ff-to-development: REBASE CONFLICT in $$sm_path — resolve there and: git rebase --continue; then re-run make ff-to-development" >&2; \
-				exit 1; }; \
-			echo "ff-to-development: $$sm_path — $$b at $$(git rev-parse --short HEAD), origin/$$b at $$(git rev-parse --short origin/$$b)"; \
-		else \
-			echo "ff-to-development: $$sm_path — no origin/$$b on the remote (not rebased)"; \
 		fi; true'; \
 	if ! git diff --cached --quiet; then \
 		echo "ff-to-development: dots — committing staged changes"; \
@@ -891,9 +866,24 @@ ff-to-development:
 			|| { echo "ff-to-development: commit FAILED in dots" >&2; exit 1; }; \
 		echo "ff-to-development: committed the local changes in dots (message via describe)"; \
 	fi; \
+	echo "ff-to-development: sync — running make update"; \
+	$(SELF) update; \
+	echo "ff-to-development: rebasing submodules"; \
+	git submodule foreach --quiet ' \
+		b=$$(git config -f "$(CURDIR)/.gitmodules" --get submodule."$$name".branch 2>/dev/null); \
+		[ -n "$$b" ] || { b=$$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); b=$${b#origin/}; }; \
+		[ -n "$$b" ] || b=main; \
+		git checkout -q -B "$$b" 2>/dev/null || true; \
+		if git rev-parse -q --verify "origin/$$b" >/dev/null; then \
+			out=$$(git rebase "origin/$$b" 2>&1) || { \
+				echo "$$out" >&2; \
+				echo "ff-to-development: REBASE CONFLICT in $$sm_path — resolve there and: git rebase --continue; then re-run make ff-to-development" >&2; \
+				exit 1; }; \
+			echo "ff-to-development: $$sm_path — $$b at $$(git rev-parse --short HEAD), origin/$$b at $$(git rev-parse --short origin/$$b)"; \
+		fi; true'; \
 	echo "ff-to-development: rebasing $$cur onto origin/main"; \
 	git rebase origin/main || { echo "ff-to-development: REBASE CONFLICT — resolve, then: git rebase --continue; re-run make ff-to-development" >&2; exit 1; }; \
-	dirty=$$(git status --porcelain); \
+	dirty=$$(git status --porcelain --ignore-submodules=dirty); \
 	if [ -n "$$dirty" ]; then \
 		echo "ff-to-development: working tree is NOT clean after commits:"; \
 		echo "$$dirty" | sed 's/^/  /'; \

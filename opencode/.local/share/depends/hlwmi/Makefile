@@ -39,10 +39,10 @@ export FORCE DRY M
 
 .DEFAULT_GOAL := all
 .PHONY: all toolchain build deps-dir deps-install witness compile link \
-        completion install-source install uninstall status
+        completion shims check-shims install-source install uninstall status
 
 # ── the default: build + link ("make; make install" cadence) ───────────
-all: build link
+all: build link shims
 
 # ── install/uninstall/status: deferrals (no branching here) ────────────
 install:
@@ -94,6 +94,32 @@ link:
 	else \
 		echo "hlwmi: MISSING artifact symlink $(ARTIFACT) — restore the committed link" >&2; exit 1; \
 	fi
+
+# shims — the agentic-session-aware .local/bin shims (docs/SHIMS.md):
+# emitted from the checkout's generator into the package's shims dir
+# (stow ships them onto PATH ahead of the real binaries). DEPLOYED
+# NAMES: herbstclient + herbstutil ONLY — the herbctl shim waits for
+# the herbctl .real rename (the stowed herbctl binary owns that name;
+# resolveUtility refuses to resolve INTO a shim, so a premature
+# herbctl shim would break the hlwm herbctl wrap rather than loop it).
+# The check FAILS when a deployed shim differs from the generator.
+shims: compile
+	@cd "$(SUB_DIR)" && bun src/scripts/shim.ts write "$(PKG_ROOT)/.local/share/hlwmi/shims"
+	@rm -f "$(PKG_ROOT)/.local/share/hlwmi/shims/herbctl"
+	@cd "$(SUB_DIR)" && bun src/scripts/shim.ts check "$(PKG_ROOT)/.local/share/hlwmi/shims" || true
+	@cd "$(SUB_DIR)" && bun -e 'import {SHIM_NAMES} from "./src/scripts/shim.ts"; const {readdirSync}=await import("node:fs"); const got=readdirSync("$(PKG_ROOT)/.local/share/hlwmi/shims").filter(n=>!n.startsWith("hlwm-shim")); const want=SHIM_NAMES.filter(n=>n!=="herbctl"); const missing=want.filter(n=>!got.includes(n)); const extra=got.filter(n=>!want.includes(n)); if(missing.length||extra.length){console.error("hlwmi: shim names wrong — missing: "+missing.join(",")+"; unexpected: "+extra.join(",")+" (herbctl waits for the .real rename)"); process.exit(1);} console.log("hlwmi: shim names ok ("+got.join(", ")+")");'
+	@# the ~/.local/bin name links: the package ships them (committed
+	@# relative links into the shims dir) so stow puts the shims on
+	@# PATH ahead of the real binaries — WITHOUT touching the herbctl
+	@# name (that belongs to the herbctl package until the .real rename)
+	@for name in herbstclient herbstutil; do \
+		link="$(PKG_ROOT)/.local/bin/$$name"; \
+		[ -L "$$link" ] || { ln -s ../share/hlwmi/shims/hlwm-shim "$$link"; echo "hlwmi: shim link created $$link"; }; \
+	done
+	@ls -la $(PKG_ROOT)/.local/bin/ | grep -E "herbstclient|herbstutil|hlwm"
+
+check-shims:
+	@cd "$(SUB_DIR)" && bun src/scripts/shim.ts check "$(PKG_ROOT)/.local/share/hlwmi/shims"
 
 # completion — the bash completion wiring (delegates to 'hlwm complete')
 completion:

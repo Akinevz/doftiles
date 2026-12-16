@@ -131,8 +131,15 @@ keyreg $Mod-m           spawn dunstctl close-all
 keyreg $Mod-n           spawn ~/.local/bin/hlwm focus
 # mod-o: the big red switch — review when suspended, suspend when not
 keyreg $Mod-o           spawn sh -c '~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm review || exec ~/.local/bin/hlwm suspend'
-# mod-u: unsuspend — the daemon lifts, sessions are told to proceed
-keyreg $Mod-u           spawn ~/.local/bin/hlwm unsuspend
+# mod-u: the toggle — locked → unsuspend (the daemon lifts, sessions
+# proceed on their own, notifications recalled); unlocked → the
+# observer terminal (the status popup, floating bottom-right, live)
+keyreg $Mod-u           spawn sh -c '~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm unsuspend || exec ~/.local/bin/hlwm observer --toggle --command "hlwm status" --live'
+
+# the boot check (the autostart config-level rule): if the machine
+# boots with a suspension still held (a crashed session left it), lift
+# it once — the user should never have to unsuspend a fresh session
+( sleep 3; ~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm unsuspend ) &
 
 keyreg $Mod-semicolon 	spawn ~/.local/bin/herbctl remove --unused
 

@@ -41,13 +41,44 @@ export PATH := $(HOME)/.bun/bin:$(HOME)/.cargo/bin:$(PATH)
 # reports MISSING and the platform resolver dead-ends (a SOURCE package
 # never resolves through <target>.deploy)
 export PATH := $(HOME)/.local/bin:$(PATH)
-ONDEPLOY_SUBMOD := $(CURDIR)/depends/.local/share/on-deploy# manifests (read by on-deploy, not by this Makefile)
+ONDEPLOY_SUBMOD := $(CURDIR)/depends/.local/share/on-deploy
+
+# ── manifests ─────────────────────────────────────────────────────────
+# The four *.depends files are the CONFIGURED SELECTION: a package not
+# named in any of them counts out of the system install that may be
+# performed via make. Every deploy target checks membership before it
+# acts; a package that drops out of the manifests is retired (adapter
+# uninstall + unstow) before the deploy proceeds.
 WM_PACKAGES_FILE := stow.depends
 WM_PACKAGES      := $(shell grep -vi '^#' $(WM_PACKAGES_FILE))
+
+# DEPS_PACKAGES — the first column of system.depends (the submodule
+# package names, not the paths)
+DEPS_PACKAGES := $(shell awk '!/^#/ && NF > 1 { print $$1 }' $(CURDIR)/system.depends 2>/dev/null)
+
+# SVC_UNITS — the base unit names from services.depends (sans .service)
+SVC_UNITS := $(shell sed -e 's/\#.*//' -e '/^[[:space:]]*$$/d' $(CURDIR)/services.depends 2>/dev/null | tr -s ' \t' '\n' | grep -v '^$$')
+
+# WM_BINARIES — the required binary names from wm.depends line 1
+WM_BINARIES := $(shell head -1 $(CURDIR)/wm.depends 2>/dev/null)
+
+# CONFIGURED_PACKAGES — the union of every package named across the four
+# manifests: stow.depends (packages to stow), system.depends (packages
+# with submodules to build), services.depends (units → owning packages
+# discovered at runtime), wm.depends (binary names, not packages — but
+# the install walk resolves them). This is the BOUNDING SET: a stow
+# package not in this set is not deployed; `retire-removed` cleans up
+# packages that have fallen out.
+CONFIGURED_PACKAGES := $(sort $(WM_PACKAGES) $(DEPS_PACKAGES))
+
+# STOWED_FILE — the recorded set of currently-stowed packages
+STOWED_FILE := $(HOME)/.local/share/doftiles/stowed
+STOWED_NOW  := $(shell cat $(STOWED_FILE) 2>/dev/null)
 
 # deployment knobs: FORCE=1 -> on-deploy runs without confirmations (--force -f) and
 # recovers from stow conflicts (repo unstow, then retry)
 F := $(if $(filter 1,$(FORCE)),-f,)
+export FORCE
 
 # TIMEOUT=<seconds> — the agentic-run knob: caps EACH on-deploy
 # sub-invocation (never the overall recipe) so a stalled/never-
@@ -92,10 +123,11 @@ DEPS_MAKEFILE = -C $(CURDIR)/$(1) --no-print-directory -f \
 .PHONY: depends bootstrap trust toolchain submodules bun rustup force-upgrade configure livereload \
 	depends-% sources-% \
 	on-deploy \
-	install all stow wm bashrc \
+	install reinstall all stow wm bashrc \
 	restow unstow clean status services-check services-start \
 	services-stop services-headless services-headless-drop \
-	restart update ff-to-development describe help add-packages
+	restart update ff-to-development describe help add-packages build rebuild \
+	retire-removed stow-status install-status update-status rebuild-status
 
 # ── depends ────────────────────────────────────────────────────────────
 # PHASE 1 of the bootstrap: submodules at their tracked-branch tips
@@ -236,17 +268,31 @@ help:
 	@echo "      FORCE=1 or error"
 	@echo "  on-deploy  rebuild the binary from its checkout + stow the package"
 	@echo "  submodules  submodule update --init --recursive --remote"
-	@echo "  install    configure + the wm.depends binary walk + preserve +"
-	@echo "      packages install (wm.depends)"
-	@echo "  live re-install recipe: make sudo update install YES=1 (the"
+	@echo "  install    OFFLINE: configure + wm.depends binary walk +"
+	@echo "      preserve + packages install (no sync)"
+	@echo "  reinstall  SYNCING: pull + on-deploy rebuild + full install"
+	@echo "  live re-install recipe: make sudo reinstall YES=1 (the"
 	@echo "      root grant collected UPFRONT, then pull + full deploy;"
 	@echo "      follow with 'make livereload' to reload hlwm in place)"
-	@echo "  all        stow the wm.depends stack"
-	@echo "  stow       stow the wm.depends stack (the submodule build first)"
-	@echo "  wm         stow the wm.depends stack"
-	@echo "  restow     stow the wm.depends stack (the same recipe, restowed)"
+	@echo "  all        stow the stow.depends stack (offline)"
+	@echo "  stow       OFFLINE: stow from disk (no build, no sync)"
+	@echo "  wm         stow the stow.depends stack (offline)"
+	@echo "  restow     SYNCING: pull + build + restow"
 	@echo "  bashrc     idempotent append: ~/.bashrc sources ~/.bashrcx"
-	@echo "  build      compile the binary-deployed submodules from source"
+	@echo "  build      compile the stow.depends packages from source"
+	@echo "  rebuild    FULL PIPELINE: update + build + install + stow"
+	@echo "      (replaces make update FORCE=1; FORCE=1: full recompile)"
+	@echo "  retire-removed  detect + clean up packages stowed but no"
+	@echo "      longer in the *.depends manifests (adapter uninstall"
+	@echo "      + unstow)"
+	@echo "  stow-status  pre-stow check: configured packages +"
+	@echo "      retire removed"
+	@echo "  install-status  pre-install check: stow + wm + system"
+	@echo "      manifests + retire removed"
+	@echo "  update-status  pre-update check: all four manifests +"
+	@echo "      retire removed"
+	@echo "  rebuild-status  comprehensive check: all manifests + build"
+	@echo "      adapters + retire removed"
 	@echo "  stow-<pkg>  ONE package: on-deploy stow --only (FORCE=1:"
 	@echo "      the adapter build first — stow alone only relinks)"
 	@echo "  unstow-<pkg>  ONE package: on-deploy unstow --only"
@@ -255,15 +301,12 @@ help:
 	@echo "      <pkg>/.local/share/<pkg> (errors when absent/unreadable)"
 	@echo "  unstow     drop the wm.depends stack's links"
 	@echo "  clean      drop the wm.depends stack's links"
-	@echo "  update     sync-and-deploy: fetch + fast-forward to the"
-	@echo "      origin tip, every submodule to the latest published commit"
-	@echo "      of its branch, build+install — never commits (the build+stow"
-	@echo "      run only in the anchor checkout, doftiles.conf DOTS)"
-	@echo "  ff-to-development  developer flow: commit the local changes"
-	@echo "      (dots + submodules), rebase onto origin/main + each"
-	@echo "      submodule's tip — never pushes; the moved submodule"
-	@echo "      references ride inside the described sweep commit;"
-	@echo "      the user branch tracks origin/main (DEPLOY=0: no build)"
+	@echo "  update     SYNC-ONLY: fetch + fast-forward + submodules to"
+	@echo "      latest (no build, no deploy — run 'make rebuild' for that)"
+	@echo "  ff-to-development  developer flow: commit staged changes"
+	@echo "      (refuses untracked/unstaged), describe + commit in"
+	@echo "      submodules then dots, rebase onto origin/main, push"
+	@echo "      + merge to main if clean (DEPLOY=0: no stow)"
 	@echo "  describe   propose a commit message for the STAGED changes"
 	@echo "      (opencode run; read-only — commit and push yourself;"
 	@echo "      MODEL=<provider/model>, DESCRIBE_BYTES=<n>)"
@@ -300,6 +343,90 @@ help:
 rigor:
 	@$(if $(wildcard depends/.local/bin/rigor),,echo "rigor: depends/.local/bin/rigor missing — run 'make stow-depends' first" >&2; exit 1)
 	@sh depends/.local/bin/rigor
+
+# ── manifest bounding ─────────────────────────────────────────────────
+# retire-removed — detect packages currently stowed that are NO LONGER
+# named in any manifest (the *.depends configured selection). For each
+# one: run the adapter's `uninstall` target (if the adapter Makefile
+# exists) to clean up artifacts, then unstow the package to remove its
+# links from $HOME. Advisory: the unstow is non-fatal (a package whose
+# links were already removed is a no-op).
+retire-removed:
+	@removed=""; \
+	for pkg in $(STOWED_NOW); do \
+		case " $(CONFIGURED_PACKAGES) " in \
+			*" $$pkg "*) ;; \
+			*) removed="$$removed $$pkg" ;; \
+		esac; \
+	done; \
+	if [ -z "$$removed" ]; then \
+		echo "retire-removed: all stowed packages are in the configured selection"; \
+	else \
+		echo "retire-removed: packages no longer configured:$$removed"; \
+		for pkg in $$removed; do \
+			mf="$$pkg/.local/share/depends/$$pkg/Makefile"; \
+			if [ -f "$$mf" ] && grep -q "^uninstall:" "$$mf"; then \
+				echo "  $$pkg: running adapter uninstall"; \
+				$(MAKE) -C "$$pkg" --no-print-directory -f ".local/share/depends/$$pkg/Makefile" uninstall || \
+					echo "  $$pkg: adapter uninstall FAILED (continuing)" >&2; \
+			fi; \
+			echo "  $$pkg: unstowing"; \
+			$(TIMEOUT_CMD) $(ONDEPLOY_RUN) unstow --only "$$pkg" 2>/dev/null || true; \
+		done; \
+	fi
+
+# stow-status — the pre-stow manifest check: report which stow.depends
+# packages will be stowed and which currently-stowed packages have been
+# removed from the manifests. Runs retire-removed to clean up removals.
+stow-status: retire-removed
+	@echo "stow-status: stow.depends packages: $(WM_PACKAGES)"
+	@missing=""; \
+	for pkg in $(WM_PACKAGES); do \
+		if [ ! -d "$(CURDIR)/$$pkg" ]; then \
+			missing="$$missing $$pkg"; \
+		fi; \
+	done; \
+	if [ -n "$$missing" ]; then \
+		echo "stow-status: WARNING — package directories missing:$$missing" >&2; \
+	fi
+
+# install-status — the pre-install manifest check: report stow.depends
+# (packages to install) and wm.depends (binaries to verify), then
+# retire removed packages.
+install-status: retire-removed
+	@echo "install-status: stow.depends packages ($(words $(WM_PACKAGES))): $(WM_PACKAGES)"
+	@echo "install-status: wm.depends binaries ($(words $(WM_BINARIES))): $(WM_BINARIES)"
+	@echo "install-status: system.depends submodule packages ($(words $(DEPS_PACKAGES))): $(DEPS_PACKAGES)"
+
+# update-status — the pre-update manifest check: the full picture
+# before a sync-and-deploy. Reports all four manifests, then retires
+# removed packages so the subsequent build/stow operates on the
+# configured selection only.
+update-status: retire-removed
+	@echo "update-status: stow.depends packages ($(words $(WM_PACKAGES))): $(WM_PACKAGES)"
+	@echo "update-status: system.depends submodule packages ($(words $(DEPS_PACKAGES))): $(DEPS_PACKAGES)"
+	@echo "update-status: wm.depends binaries ($(words $(WM_BINARIES))): $(WM_BINARIES)"
+	@echo "update-status: services.depends units ($(words $(SVC_UNITS))): $(SVC_UNITS)"
+
+# rebuild-status — the comprehensive pre-rebuild check: encapsulates
+# all three status checks (stow + install + update scope) in one pass,
+# then retires removed packages.
+rebuild-status: retire-removed
+	@echo "rebuild-status: stow.depends packages ($(words $(WM_PACKAGES))): $(WM_PACKAGES)"
+	@echo "rebuild-status: system.depends submodule packages ($(words $(DEPS_PACKAGES))): $(DEPS_PACKAGES)"
+	@echo "rebuild-status: wm.depends binaries ($(words $(WM_BINARIES))): $(WM_BINARIES)"
+	@echo "rebuild-status: services.depends units ($(words $(SVC_UNITS))): $(SVC_UNITS)"
+	@built=""; skipped=""; \
+	for pkg in $(WM_PACKAGES); do \
+		mf="$$pkg/.local/share/depends/$$pkg/Makefile"; \
+		if [ -f "$$mf" ] && grep -q "^build:" "$$mf"; then \
+			built="$$built $$pkg"; \
+		else \
+			skipped="$$skipped $$pkg"; \
+		fi; \
+	done; \
+	echo "rebuild-status: packages with build adapters:$${built:- (none)}"; \
+	echo "rebuild-status: config-only packages (stow only):$${skipped:- (none)}"
 
 # add-packages — the wm.depends requirement walk: verify every binary,
 # install the MISSING ones through the <target>.deploy protocol (the
@@ -352,17 +479,14 @@ submodules:
 	git submodule update --init --remote
 
 # ── stowing ───────────────────────────────────────────────────────────
-# install — configure FIRST (same apply; prompts for the git identity
-# when ~/.my-credentials is absent), then the wm.depends BINARY WALK
-# (on-deploy install — the system packages for every required binary,
-# the same walk `make add-packages` runs; failure is loud but does not
-# abort the deploy — status re-reports what is still missing), then
-# resolve conflicts per package (preserve), then run each package's
-# OLD-pattern dependency Makefile —
-# ONLY the packages manifested in wm.depends. The SUBMODULES are
-# deployed by the bootstrap chain (make depends bootstrap) — target order:
-#   make depends bootstrap install
-install: on-deploy
+# install — OFFLINE install: configure, verify wm.depends binaries,
+# resolve conflicts, run each package's adapter install rule. No pull,
+# no submodule sync — operates on whatever is on disk. Use `make
+# reinstall` for the syncing variant that pulls first.
+install: install-status
+	@if [ ! -x "$(ONDEPLOY_RUN)" ]; then \
+		echo "install: on-deploy binary missing — run 'make on-deploy' first" >&2; exit 1; \
+	fi
 	@set -e; \
 	reason='$(RECONFIGURE_REASON)'; \
 	if [ -n "$$reason" ]; then \
@@ -388,13 +512,52 @@ install: on-deploy
 	$(SELF) bashrc; \
 	$(SELF) status
 
-# all / stow / wm — restow the wm.depends stack (stow -R per package)
-# WITH the submodule build first: the binary-deployed submodules (herbctl)
-# ship their compiled artifact as the package bin — a fresh checkout
-# (make update / depends) only reaches the system when the build runs
-# and re-folds the binary into the package's .local/bin. stow therefore
-# depends on the build step, so `make stow` deploys the latest source.
-all stow wm restow: on-deploy build
+# reinstall — the SYNCING install: pull the repo + submodules to
+# latest, rebuild on-deploy, then run the full install flow. The old
+# `make install` behaviour with its implicit sync.
+reinstall: on-deploy install-status
+	@set -e; \
+	reason='$(RECONFIGURE_REASON)'; \
+	if [ -n "$$reason" ]; then \
+		echo "reinstall: configure ($$reason)"; \
+		if [ -n "$(YES)" ]; then \
+			ONDEPLOY_INSTALL_CHAIN=1 $(TIMEOUT_CMD) $(ONDEPLOY_BIN) configure </dev/null; \
+		else \
+			ONDEPLOY_INSTALL_CHAIN=1 $(TIMEOUT_CMD) $(ONDEPLOY_BIN) configure; \
+		fi; \
+	else \
+		echo "reinstall: configure skipped (config recorded; manifests clean — 'on-deploy configure' to edit)"; \
+	fi; \
+	rc=$$?; \
+	if [ $$rc -eq 130 ]; then exit 130; elif [ $$rc -ne 0 ]; then echo "reinstall: configure FAILED — continuing (recorded config kept)"; fi; \
+	if $(TIMEOUT_CMD) $(ONDEPLOY_BIN) install $(if $(YES),--yes); then \
+		echo "reinstall: requirement walk ok"; \
+	else \
+		echo "reinstall: requirement walk FAILED — wm.depends binaries remain missing" >&2; \
+		echo "  (headless: no tty for the sudo grant — re-run 'make add-packages' on a tty, or install YES=1 with credentials granted)" >&2; \
+	fi; \
+	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) preserve --only "$(WM_PACKAGES)"; \
+	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) packages install $(WM_PACKAGES); \
+	$(SELF) bashrc; \
+	$(SELF) status
+
+# ── stowing ───────────────────────────────────────────────────────────
+# stow / all / wm — OFFLINE restow: stow the stow.depends packages
+# from whatever is on disk. No pull, no submodule sync, no build — the
+# pure link-deployment step. Use `make restow` for the syncing variant
+# that pulls first; `make rebuild` for the full update+build+deploy.
+all stow wm: stow-status
+	@if [ -x "$(ONDEPLOY_RUN)" ]; then \
+		$(TIMEOUT_CMD) $(ONDEPLOY_RUN) stow --only "$(WM_PACKAGES)"; \
+	else \
+		echo "stow: on-deploy binary missing — run 'make on-deploy' first" >&2; exit 1; \
+	fi
+	@$(SELF) bashrc
+
+# restow — the SYNCING stow: pull the repo + submodules to latest,
+# build from the fresh checkouts, then restow. The old `make stow`
+# behaviour: sync + build + deploy.
+restow: on-deploy stow-status build
 	@$(TIMEOUT_CMD) $(ONDEPLOY_BIN) stow --only "$(WM_PACKAGES)"
 	@$(SELF) bashrc
 
@@ -407,28 +570,44 @@ bashrc:
 		bash "$(CURDIR)/shell/.local/bin/install/bashrc"; \
 	fi
 
-# build — compile each binary-deployed submodule from its checkout into
-# the package bin (the committed artifact is the deployable): a fresh
-# checkout (make update / depends) only reaches the system when the
-# build runs and re-folds the binary into the package's .local/bin.
+# build — compile every stow package that ships an adapter Makefile with
+# a `build:` target, from its checkout into the package bin (the
+# committed artifact is the deployable): a fresh checkout (make update /
+# depends) only reaches the system when the build runs and re-folds the
+# binary into the package's .local/bin.
 # The per-package router-Makefiles (.local/share/depends/<pkg>/Makefile)
 # own the concrete steps (deps-install, compile, rename-artifact, link);
 # this target just walks them — on-deploy's own build lives in the
 # on-deploy target (the bootstrap). OFFLINE-SAFE: NO pull here — update
 # is an explicit flow (`make update install`); stow/restow work with
 # whatever is on disk (the freshness guards compile local changes).
+# SCOPE: stow.depends is the deployment manifest — every package listed
+# there that owns an adapter Makefile with a build: target is walked.
+# The old system.depends-only scope missed non-submodule packages
+# (himalaya, oama) whose adapters fetch prebuilt binaries.
 build: on-deploy
-	@for m in $(wildcard */.local/share/depends/*/Makefile); do \
-		[ -f "$$m" ] || continue; \
-		grep -q "^build:" "$$m" || continue; \
-		pkg=$${m%%/.local/share/depends/*}; \
-		# MANIFEST-SCOPED: system.depends is the submodule source of \
-		# truth — a package dropped from it is not built here \
-		grep -Eq "^$$pkg[[:space:]]" system.depends || continue; \
-		mf=$${m#$$pkg/}; \
+	@for pkg in $(WM_PACKAGES); do \
+		mf="$$pkg/.local/share/depends/$$pkg/Makefile"; \
+		[ -f "$$mf" ] || continue; \
+		grep -q "^build:" "$$mf" || continue; \
 		echo "==$$pkg build"; \
-		$(MAKE) -C "$$pkg" --no-print-directory -f "$$mf" build || exit 1; \
+		$(MAKE) -C "$$pkg" --no-print-directory -f ".local/share/depends/$$pkg/Makefile" build FORCE=$(FORCE) || exit 1; \
 	done
+
+# rebuild — the FULL update+build+deploy pipeline: sync the repo and
+# submodules to latest (make update), rebuild on-deploy, build every
+# adapter from source, install system dependencies, restow everything.
+# This is the single command that replaces `make update FORCE=1`:
+#   make rebuild              sync + build (freshness-guarded) + deploy
+#   make rebuild FORCE=1      sync + forced full recompile + deploy
+rebuild:
+	@$(SELF) update
+	@$(SELF) on-deploy
+	@$(SELF) rebuild-status
+	@$(SELF) build
+	@$(SELF) install YES=$(YES)
+	@$(TIMEOUT_CMD) $(ONDEPLOY_BIN) stow --only "$(WM_PACKAGES)"
+	@$(SELF) bashrc
 
 # stow-<dots-package> / unstow-<dots-package> — the per-package pattern
 # spelling of the stow/unstow flows (make stow-depends, make
@@ -445,9 +624,21 @@ build: on-deploy
 # artifact directly: on a fresh clone (the force-upgrade flow) the
 # ~/.local/bin link does not exist yet because the on-deploy package
 # was never stowed — the chicken-and-egg break.
+# BOUNDING: the package must be in the configured selection (the union
+# of the *.depends manifests). on-deploy and depends are exempt — the
+# bootstrap needs them before the manifests are fully set up.
 ONDEPLOY_RUN := $(shell if [ -x "$(ONDEPLOY_BIN)" ]; then echo $(ONDEPLOY_BIN); else echo $(CURDIR)/on-deploy/.local/bin/on-deploy; fi)
 
 stow-%:
+	@case "$*" in \
+		on-deploy|depends) ;; \
+		*) case " $(CONFIGURED_PACKAGES) " in \
+			*" $* "*) ;; \
+			*) echo "stow-$*: package '$*' is not in the configured selection (*.depends manifests)" >&2; \
+			   echo "  add it to stow.depends or system.depends, then retry" >&2; \
+			   exit 2 ;; \
+		esac ;; \
+	esac
 	@if [ "$(FORCE)" = "1" ] && [ -f "$(CURDIR)/$*/.local/share/depends/$*/Makefile" ]; then \
 		if [ -z "$(DOTS_ANCHOR)" ] || [ "$(abspath $(DOTS_ANCHOR))" = "$(CURDIR)" ]; then \
 			echo "stow-$*: FORCE=1 — the adapter build first (stow alone only relinks)"; \
@@ -535,7 +726,7 @@ services-headless-drop:
 		"$(HOME)/.config/systemd/user/default.target.wants/novnc.service"; \
 	systemctl --user daemon-reload
 
-restart: wm services-check
+restart: restow services-check
 	@# the display is RE-RESOLVED first (check-x-server persists it for
 	@# every session unit), then the units that read it are relaunched:
 	@# the X server, the WM + its error notifier, and the units that
@@ -627,86 +818,59 @@ SUB_DIRTY := $(strip $(foreach s,$(DEPS_SUBMODULES) on-deploy/.local/share/on-de
 # the FORCE costs nothing when nothing moved, and the skipped binary
 # walk of a nothing-moved run can no longer hide a missing requirement.
 DOTS_ANCHOR := $(shell [ -f "$(HOME)/.config/doftiles.conf" ] && . "$(HOME)/.config/doftiles.conf" 2>/dev/null && echo "$$DOTS")
-ifeq ($(CURDIR),$(abspath $(DOTS_ANCHOR)))
-UPDATE_BUILD_FULL = $(SELF) depends SYNC=0; $(SELF) install YES=$(YES); $(SELF) stow FORCE=1
-UPDATE_BUILD_ONLY = $(SELF) depends SYNC=0; $(SELF) stow FORCE=1
-else
-UPDATE_BUILD_FULL = echo "update: this checkout is not the deployment anchor (recorded: $(DOTS_ANCHOR)) — the sync ran; the build+stow belongs there: (cd $(DOTS_ANCHOR) && make update)"
-UPDATE_BUILD_ONLY = $(UPDATE_BUILD_FULL)
-endif
 
-# update — the SYNC-AND-DEPLOY flow: this repository is the public
-# image of the project — what is published is what every machine
-# builds. The sync phase is PLAIN GIT (the origin-sync routing rule,
-# 2026-11-28): USER_BRANCH_FLOW — fetch, then the mainline
-# fast-forward (a leftover working branch rebases onto origin/main).
-# NO contribute, NEVER a commit — update synchronises and deploys
-# only; committing is the operator's direct request. EVERY submodule
-# then moves to the LATEST PUBLISHED COMMIT of its tracked branch
-# (git submodule update --init --remote: the .gitmodules branch, else
-# the remote's default branch) — one level, the same always-latest
-# rule `depends` applies. No submodule is pinned: the gitlinks the
-# deploy source, so there is no drift to detect, heal or re-record;
-# moved references are saved by the operator's own commit only. A checkout
-# carrying uncommitted changes is left exactly as it is (git refuses
-# to discard it) and the flow stops on it: commit, push or stash
-# inside the submodule, then re-run. When the dots HEAD moved the
-# FULL build+install runs; otherwise the submodule build only.
-# Toolchain assurance only when a check says missing (a headless update
-# must not demand a root grant for a no-op).
+# update — SYNC-ONLY: fetch the repo + fast-forward/rebase, move every
+# configured submodule to its latest published commit. NO build, NO
+# deploy, NO stow — just synchronise the local checkout with origin.
+# Use `make rebuild` for the full update+build+deploy pipeline.
+# Toolchain assurance runs only when a check says missing.
 update:
-	@head_before=$$(git rev-parse HEAD); \
-	$(USER_BRANCH_FLOW); \
-	echo "update: submodules — every checkout to the latest published commit of its branch"; \
-	if ! git submodule update --init --remote; then \
+	@$(USER_BRANCH_FLOW); \
+	echo "update: submodules — every configured checkout to the latest published commit of its branch"; \
+	if ! git submodule update --init --remote -- $(DEPS_SUBMODULES) on-deploy/.local/share/on-deploy; then \
 		echo "update: a submodule checkout did not move — it carries uncommitted changes; git left it as-is (commit, push or stash inside it, then re-run)" >&2; \
 		exit 1; \
 	fi; \
-	if [ "$$(git rev-parse HEAD)" != "$$head_before" ]; then \
-		echo "update: dots moved — rebuild/redeploy"; \
-		$(UPDATE_BUILD_FULL); \
-	else \
-		echo "update: dots unchanged — the submodule build only"; \
-		$(UPDATE_BUILD_ONLY); \
-	fi; \
+	echo "update: sync complete — run 'make rebuild' to build and deploy, or 'make stow' to restow from disk"; \
 	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --bun --check || $(SELF) bun FORCE=$(FORCE); \
 	$(TIMEOUT_CMD) $(ONDEPLOY_BIN) toolchain --rustup --check || $(SELF) rustup FORCE=$(FORCE)
 
 # ff-to-development — the DEVELOPER flow (the counterpart of update):
-# receive the bleeding edge of every repo and leave the tree READY TO
-# PUSH as one branch + a merge request. NEVER pushes (publishing is
-# the operator's `git push`). DEPLOY=0 skips the closing build+stow.
-#   1. dots: on main, create/switch to the USER branch (id -un); set
-#      its upstream to origin/main (the merge-request base)
-#   2. dots: move every submodule to its published tip (a checkout with
-#      uncommitted changes stays and is handled in step 4), then COMMIT
-#      the local modifications (tracked changes + the untracked files;
-#      ignored paths and embedded repos stay out). The moved submodule
-#      references ride INSIDE this described commit — one commit, one
-#      message; there is no separate "pins:" commit
-#   3. dots: rebase the user branch onto origin/main (a CONFLICT is the
-#      volition point: resolve, git rebase --continue, re-run)
-#   4. every submodule: COMMIT its local modifications onto a branch,
-#      attach the checkout to its tracked branch (the .gitmodules
-#      branch, else the upstream default, else main), then rebase that
-#      branch onto origin/<branch> — the tip + the local work on top
-#   5. build + stow from the rebased checkouts (SYNC=0: nothing is
-#      moved or reset under the local work)
-# No pin machinery: no drift detection, no re-anchor, no source
-# touching, no separate pins commit. Submodule references are saved
-# only as part of the operator's own described commit; `make update`
-# always moves every submodule to its latest published commit.
-# The sweep commit messages (steps 2 + 4) are written by the make
-# describe prompt (DESCRIBE_RUN, one opencode call per sweep — dots +
-# each dirty submodule): the staged diff decides the wording, so a bare
-# bun.lock sibling bump reads as the dependency bump it is and real
-# work reads like the operator wrote it. The fixed "dots: local changes
-# (ff-to-development)" text is the FALLBACK (opencode missing/failing,
-# TIMEOUT=<s> caps the call, DESCRIBE=0 forces the fallback): a
-# describe failure never blocks the flow.
+# rebase the user's staged changes onto the latest origin/main and
+# publish them. NEVER auto-stages: operates on exactly what the user
+# staged with `git add`. Refuses if any files are untracked or unstaged
+# (the user must stage everything or gitignore it first).
+#
+# The flow (each step uses the user's pre-existing staging):
+#   1. PREFLIGHT: refuse if untracked or unstaged files exist
+#   2. dots: on main, create/switch to the USER branch; set its
+#      upstream to origin/main
+#   3. submodules: for each configured submodule with staged changes,
+#      describe (make describe) + commit the staged set, rebase onto
+#      origin/<branch>, push if clean
+#   4. dots: describe (make describe) + commit the staged set (the
+#      submodule gitlinks ride this commit), rebase onto origin/main
+#   5. if the working tree is NOT clean after all commits: bail —
+#      the user has more changes to stage; re-run when ready
+#   6. if the working tree IS clean: push submodules, push dots,
+#      checkout main, ff-merge the user branch, leave clean on main
+#   7. DEPLOY=0 skips the closing build+stow
 ff-to-development:
 	@set -e; \
 	user=$$(id -un); \
+	echo "ff-to-development: preflight"; \
+	untracked=$$(git ls-files -o --exclude-standard); \
+	if [ -n "$$untracked" ]; then \
+		echo "ff-to-development: UNTRACKED files — stage or gitignore them first:" >&2; \
+		echo "$$untracked" | sed 's/^/  /' >&2; \
+		exit 2; \
+	fi; \
+	unstaged=$$(git diff --name-only --ignore-submodules=dirty); \
+	if [ -n "$$unstaged" ]; then \
+		echo "ff-to-development: UNSTAGED changes — stage them first (git add):" >&2; \
+		echo "$$unstaged" | sed 's/^/  /' >&2; \
+		exit 2; \
+	fi; \
 	git fetch origin; \
 	cur=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true); \
 	if [ -z "$$cur" ]; then \
@@ -719,47 +883,20 @@ ff-to-development:
 	git branch --set-upstream-to=origin/main "$$cur" >/dev/null; \
 	echo "ff-to-development: '$$cur' tracks origin/main"; \
 	git submodule update --init --remote || echo "ff-to-development: a submodule with uncommitted changes was not moved (it is handled below)"; \
-	git add -u; \
-	for f in $$(git ls-files -o --exclude-standard); do \
-		[ -e "$$f/.git" ] || git add -- "$$f"; \
-	done; \
-	if ! git diff --cached --quiet; then \
-		msg=; \
-		if [ "$(DESCRIBE)" != "0" ]; then \
-			msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
-		fi; \
-		git commit -q -m "$${msg:-dots: local changes (ff-to-development)}"; \
-		if [ -n "$$msg" ]; then \
-			echo "ff-to-development: committed the local changes in dots (message via describe)"; \
-		else \
-			echo "ff-to-development: committed the local changes in dots (fallback message)"; \
-		fi; \
-	fi; \
-	echo "ff-to-development: rebasing $$cur onto origin/main"; \
-	git rebase origin/main; \
+	failed=0; \
 	git submodule foreach --quiet ' \
 		b=$$(git config -f "$(CURDIR)/.gitmodules" --get submodule."$$name".branch 2>/dev/null); \
 		[ -n "$$b" ] || { b=$$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); b=$${b#origin/}; }; \
 		[ -n "$$b" ] || b=main; \
 		git fetch -q origin || echo "ff-to-development: FETCH FAILED in $$sm_path — using the last-known origin/$$b"; \
-		tb=""; \
-		if [ -n "$$(git status --porcelain --untracked-files=no | head -1)" ]; then \
-			git add -u; \
-			tb=$$(git symbolic-ref --quiet --short HEAD 2>/dev/null); \
-			if [ -z "$$tb" ]; then tb="local/$$(git rev-parse --short HEAD)"; git checkout -q -b "$$tb"; fi; \
-			msg=; \
-			if [ "$(DESCRIBE)" != "0" ]; then \
-				msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
-			fi; \
-			git commit -q -m "$${msg:-dots: local changes (ff-to-development)}" \
-				&& { if [ -n "$$msg" ]; then \
-					echo "ff-to-development: committed the local changes in $$sm_path (on $$tb; message via describe)"; \
-				else \
-					echo "ff-to-development: committed the local changes in $$sm_path (on $$tb; fallback message)"; \
-				fi; }; \
+		if ! git diff --cached --quiet 2>/dev/null; then \
+			echo "ff-to-development: $$sm_path — committing staged changes"; \
+			msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
+			git commit -q -m "$${msg:-$$sm_path: local changes (ff-to-development)}" \
+				&& echo "ff-to-development: $$sm_path — committed (message via describe)" \
+				|| echo "ff-to-development: $$sm_path — committed (fallback message)"; \
 		fi; \
 		git checkout -q -B "$$b" || { echo "ff-to-development: cannot attach $$sm_path to $$b — left as-is" >&2; exit 1; }; \
-		case "$$tb" in local/*) git branch -q -D "$$tb" 2>/dev/null || true;; esac; \
 		if git rev-parse -q --verify "origin/$$b" >/dev/null; then \
 			out=$$(git rebase "origin/$$b" 2>&1) || { \
 				echo "$$out" >&2; \
@@ -769,8 +906,42 @@ ff-to-development:
 		else \
 			echo "ff-to-development: $$sm_path — no origin/$$b on the remote (not rebased)"; \
 		fi; true'; \
-	echo "ff-to-development: $$cur is ready — review, then: git push -u origin $$cur  (merge request against main)"; \
-	if [ "$(DEPLOY)" != "0" ]; then $(SELF) stow SYNC=0; fi
+	if ! git diff --cached --quiet; then \
+		echo "ff-to-development: dots — committing staged changes"; \
+		msg=$$( { $(DESCRIBE_RUN); } 2>/dev/null | head -c $(DESCRIBE_MSG_BYTES) | git stripspace || true); \
+		git commit -q -m "$${msg:-dots: local changes (ff-to-development)}"; \
+		if [ -n "$$msg" ]; then \
+			echo "ff-to-development: committed the local changes in dots (message via describe)"; \
+		else \
+			echo "ff-to-development: committed the local changes in dots (fallback message)"; \
+		fi; \
+	fi; \
+	echo "ff-to-development: rebasing $$cur onto origin/main"; \
+	git rebase origin/main || { echo "ff-to-development: REBASE CONFLICT — resolve, then: git rebase --continue; re-run make ff-to-development" >&2; exit 1; }; \
+	dirty=$$(git status --porcelain); \
+	if [ -n "$$dirty" ]; then \
+		echo "ff-to-development: working tree is NOT clean after commits:"; \
+		echo "$$dirty" | sed 's/^/  /'; \
+		echo "ff-to-development: stage the remaining changes and re-run, or: git push -u origin $$cur"; \
+	else \
+		echo "ff-to-development: working tree clean — pushing"; \
+		git submodule foreach --quiet ' \
+			b=$$(git config -f "$(CURDIR)/.gitmodules" --get submodule."$$name".branch 2>/dev/null); \
+			[ -n "$$b" ] || b=main; \
+			ahead=$$(git rev-list --count "origin/$$b..$$b" 2>/dev/null || echo 0); \
+			if [ "$$ahead" -gt 0 ]; then \
+				git push origin "$$b" && echo "ff-to-development: $$sm_path — pushed $$ahead commit(s) to origin/$$b" \
+					|| { echo "ff-to-development: $$sm_path — PUSH FAILED" >&2; exit 1; }; \
+			fi; true'; \
+		git push -u origin "$$cur" && echo "ff-to-development: pushed $$cur to origin" \
+			|| { echo "ff-to-development: PUSH FAILED" >&2; exit 1; }; \
+		echo "ff-to-development: merging $$cur into main"; \
+		git checkout -q main; \
+		git merge --ff-only "$$cur" || { echo "ff-to-development: main cannot fast-forward to $$cur — merge by hand" >&2; exit 1; }; \
+		git branch -d "$$cur" 2>/dev/null || true; \
+		echo "ff-to-development: on main, clean — the user branch '$$cur' is merged"; \
+	fi; \
+	if [ "$(DEPLOY)" != "0" ]; then $(SELF) stow; fi
 
 # describe — the commit-message helper: hands the STAGED changes to
 # opencode (one non-interactive `opencode run`) and prints a proposed
@@ -872,7 +1043,7 @@ depends-%:
 # NOTE systemd re-reads herbst/dunst ExecReload only after a reload of
 # the unit files — the restow + daemon-reload below happens BEFORE any
 # service reload.
-livereload: wm
+livereload: restow
 	@$(TIMEOUT_CMD) $(ONDEPLOY_RUN) check
 	@units=$$(sed -e 's/#.*//' -e '/^[[:space:]]*$$/d' $(if $(wildcard services.depends),services.depends,services.required) | tr -s ' \t' '\n' | grep -v '^$$'); \
 	pkgs=""; \

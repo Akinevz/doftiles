@@ -78,3 +78,6 @@ alias odot="$EDITOR $NEW_WINDOW"
 # letsgo is a script (shell/.local/bin/letsgo): it recalls the saved
 # workspace on a fresh session, else continues the last OpenCode session.
 alias plan="task"
+
+# Todos
+alias t="todo"

@@ -121,24 +121,33 @@ keyreg $Mod-comma       spawn dunstctl close
 # mod-i: re-show one from history (the pop) — the "peek last
 # notification" (2026-12 remap off mod-n, which now drives the hlwmi
 # operator gate; see the opencode-hlwmi docs/DAEMON.md keybind table)
-keyreg $Mod-i           spawn dunstctl history-pop
+# (removed 2026-12: moved to the new remap block below)
 # mod-m: dismiss ALL
 keyreg $Mod-m           spawn dunstctl close-all
 
-# hlwmi operator gate (v0.2.1 — the suspension daemon):
-# mod-n: give the operator the live WM back one refcount step (agents
-# stay frozen)
-keyreg $Mod-n           spawn ~/.local/bin/hlwm focus
-# mod-o: the big red switch — review when suspended, suspend when not
-keyreg $Mod-o           spawn sh -c '~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm review || exec ~/.local/bin/hlwm suspend'
-# mod-u: the toggle — locked → unsuspend (the daemon lifts, sessions
-# proceed on their own, notifications recalled); unlocked → the
-# observer terminal (the status popup, floating bottom-right, live)
-keyreg $Mod-u           spawn sh -c '~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm unsuspend || exec ~/.local/bin/hlwm observer --toggle --command "hlwm status" --live'
+# mod-c: hide/unhide the focused window (minimize toggle)
+keyreg $Mod-c           spawn ~/.local/bin/herbctl hidden
 
-# the boot check (the autostart config-level rule): if the machine
-# boots with a suspension still held (a crashed session left it), lift
-# it once — the user should never have to unsuspend a fresh session
+# hlwmi operator gate (v0.2.1 — the suspension daemon):
+# mod-p: suspend (the pause key)
+# mod-o: toggle — hlwm focus (suspend ↔ unsuspend)
+# mod-u: resume if suspended, status if not
+# mod-n: dunst history-pop (was hlwm focus/status)
+# mod-y: herbctl reload (was mod-u)
+# the 2026-12 remap (the operator's spec, revised):
+# mod-p: SUSPEND (the pause key)
+keyreg $Mod-p           spawn ~/.local/bin/hlwm suspend
+# mod-o: TOGGLE — the focus verb (suspend when unlocked, unsuspend when suspended)
+keyreg $Mod-o           spawn ~/.local/bin/hlwm focus
+# mod-u: RESUME if suspended, STATUS if not
+keyreg $Mod-u           spawn sh -c '~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm resume || exec ~/.local/bin/hlwm status'
+# mod-n: dunst history-pop (the peek)
+keyreg $Mod-n           spawn dunstctl history-pop
+# mod-i: dunst context actions (the notification's action menu)
+keyreg $Mod-i           spawn dunstctl context
+# mod-y: herbctl reload (the house reload)
+keyreg $Mod-y           spawn ~/.local/bin/herbctl reload
+
 ( sleep 3; ~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm unsuspend ) &
 
 keyreg $Mod-semicolon 	spawn ~/.local/bin/herbctl remove --unused
@@ -161,9 +170,6 @@ keyreg $ModShift-s spawn ~/.local/bin/herbctl shift down
 keyreg $ModShift-d spawn ~/.local/bin/herbctl jump dedeck
 
 keyreg $Mod-d spawn ~/.local/bin/herbctl jump deck
-
-# tag switcher
-keyreg $Mod-t               spawn ~/.local/bin/polyframes tags
 
 # FOCUS — levels re-exchanged (2026-11): hjkl navigates VISIBLE objects
 # first (external-only frame swaps win over intra-frame cycling —
@@ -375,7 +381,11 @@ keyreg $Mod-Return          spawn ~/.local/bin/herbctl new terminal
 
 # the WM command selector (the dynamic rofi palette over the helper
 # scripts + completable herbctl verbs — the former `run` verb)
-keyreg $Mod-c               spawn ~/.local/bin/herbctl open
+keyreg $Mod-t               spawn ~/.local/bin/herbctl open
+
+# tag switcher
+keyreg $ModCtrl-t               spawn ~/.local/bin/polyframes tags
+
 # ModCtrl-Return: tile the launcher's window into a new frame (the
 # split-launch machine retired — `herbctl tile` allocates the frame
 # and brings the window in)

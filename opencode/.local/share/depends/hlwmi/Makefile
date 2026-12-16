@@ -71,11 +71,13 @@ deps-install: deps-dir
 witness:
 	@cd "$(SUB_DIR)" && bun scripts/witness.ts check
 
-# compile — freshness guard: skip the recompile when dist/hlwm is
-# newer than every input (src/, scripts/, package.json, bunli.config.ts,
-# the config + completions trees). bun.lock deliberately excluded (bun
-# install touches its mtime on no-change runs). FORCE=1 forces.
+# compile — freshness guard (src/ + package.json + bunli.config.ts;
+# bun.lock excluded — bun install touches its mtime). FORCE=1 forces.
+# THE SYNC RULE (learned the hard way): the compile ALWAYS pulls the
+# submodule's master first — a stale checkout silently built stale
+# binaries (the authedCall/class-scan failures were all this).
 compile:
+	@git -C "$(SUB_DIR)" pull --ff-only origin master 2>/dev/null | tail -1 || true
 	@if [ "$(FORCE)" = "1" ] || [ ! -x "$(SUB_DIR)/dist/hlwm" ] || \
 	   find "$(SUB_DIR)/src" "$(SUB_DIR)/scripts" "$(SUB_DIR)/tests" \
 	        "$(SUB_DIR)/package.json" "$(SUB_DIR)/bunli.config.ts" \

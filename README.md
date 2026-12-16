@@ -1,5 +1,65 @@
 # dots
 
+> **Coming from an older deployment?** If you have been running an older
+> checkout of `akinevz2/doftiles` with local modifications and don't have
+> the current `make update`/`make rebuild` machinery, the manual rebase
+> procedure below brings your checkout up to date while preserving every
+> local change. Run these steps from `~/dots` (or wherever your clone
+> lives):
+>
+> ```bash
+> # 1. Record your current position — this is the commit your
+> #    modifications sit on top of.
+> git log --oneline -1          # note the hash; you'll see it again after the rebase
+>
+> # 2. Stash any uncommitted work (tracked files only — stow packages
+> #    should have no untracked content; if they do, stage or gitignore
+> #    it first).
+> git stash push -m "local changes before rebase"
+>
+> # 3. Fetch the current tip of main.
+> git fetch origin
+>
+> # 4. If you are on main, create a working branch so the rebase has
+> #    somewhere to land.  Skip this if you already have a user branch.
+> git checkout -b "$(id -un)" main    # creates e.g. `kine` from main
+>
+> # 5. Rebase your branch onto the current origin/main.  Every commit
+> #    you made since your last common ancestor is replayed on top of
+> #    the latest published state.
+> git rebase origin/main
+> #    → if a conflict appears: resolve it, `git add <files>`,
+> #      `git rebase --continue`.  Repeat until clean.
+>
+> # 6. Move every submodule to its latest published commit and reattach
+> #    the branches.
+> git submodule update --init --remote
+> git submodule foreach 'b=$(git config -f .gitmodules --get submodule."$displaypath".branch 2>/dev/null); [ -n "$b" ] || b=main; git checkout -q -B "$b" 2>/dev/null; true'
+>
+> # 7. Inside each submodule that carries your own modifications, replay
+> #    them the same way.
+> git submodule foreach '
+>   if [ -n "$(git stash list)" ] || [ -n "$(git log --branches --not --remotes --oneline | head -1)" ]; then
+>     b=$(git config -f .gitmodules --get submodule."$displaypath".branch 2>/dev/null);
+>     [ -n "$b" ] || b=main;
+>     git fetch origin;
+>     git rebase "origin/$b" || {
+>       echo "CONFLICT in $sm_path — resolve, git rebase --continue, then re-run"; exit 1; };
+>   fi; true'
+>
+> # 8. Pop the stash.
+> git stash pop                 # skip if step 2 stashed nothing
+>
+> # 9. Bootstrap the deployment machinery from the fresh checkout.
+> make depends                  # sync + build on-deploy
+> make rebuild                  # full pipeline: build + install + stow
+> ```
+>
+> After step 9 the system is at the current tip of every repo with your
+> modifications replayed on top.  From here, `make update` syncs,
+> `make rebuild` builds and deploys, and `make ff-to-development`
+> commits + pushes your staged changes through the user-branch workflow.
+
 dots is a GNU Stow–based dotfiles repository for a
 [herbstluftwm](https://herbstluftwm.org)–centered Linux environment. The
 system deploy — the `on-deploy` binary — is implemented in the
@@ -33,7 +93,7 @@ re-run:
 cd ~/dots
 make bootstrap    # deploy on-deploy: submodule checkouts, the binary, stow depends, bun trust
 make toolchain    # on-deploy toolchain --bun (or --rustup for the rust side)
-make install      # configure + preserve (conflict resolver) + per-package rules + status
+make rebuild      # full pipeline: update + build + install + stow
 ```
 
 ### Windows 11 Pro WSL2: VcXsrv prerequisite
@@ -100,9 +160,11 @@ make on-deploy FORCE=1  # ignore mtimes, always rebuild (~1 min, 121M bundle)
 make on-deploy DRY=1    # print what would run
 ```
 
-`make install` and `make stow` both declare `on-deploy` as a prerequisite,
-so the "latest on-deploy services the deployment" property holds even
-without running it explicitly.
+`make restow`, `make reinstall` and `make rebuild` all declare `on-deploy`
+as a prerequisite, so the "latest on-deploy services the deployment"
+property holds for syncing operations. The offline `make stow` and
+`make install` require the binary to already exist (`make on-deploy` to
+bootstrap it).
 
 ### Configuration — the user branch
 
@@ -122,27 +184,34 @@ git push origin kine         # the user branch is pushed like any other
 There are two ways to receive work, and they answer different questions:
 
 ```bash
-make update   # THE PUBLISHED STATE — what every machine builds:
-              #   fetch, then:
-              #     user branch exists → git rebase origin/main  (the machine's
-              #       personalization replays on top of the latest mainline)
-              #     no user branch     → plain mainline fast-forward
-              #   then every submodule moves to the commit main RECORDS
-              #   (never a branch tip), and the build+install run
+make update   # SYNC-ONLY — fetch the repo, fast-forward/rebase,
+              #   move every configured submodule to its latest
+              #   published commit.  No build, no deploy.
+              #   Run 'make rebuild' afterwards to build and deploy.
 ```
 
 ```bash
-make ff-to-development   # THE BLEEDING EDGE — the latest main of every repo:
-                         #   on main, switch to the user branch (id -un) and
-                         #     make it track origin/main
-                         #   commit the local changes (dots, then each
-                         #     submodule onto its own branch)
-                         #   rebase dots onto origin/main and each submodule
-                         #     onto its branch tip; the moved submodule references
-                         #     ride inside the sweep commit
-                         #   build + stow from the rebased checkouts
-                         #   NEVER pushes: review, then
-                         #     git push -u origin kine   # merge request vs main
+make rebuild  # THE FULL PIPELINE — update + build + install + stow:
+              #   sync the repo and all submodules (make update),
+              #   rebuild on-deploy, compile every adapter from source,
+              #   install system dependencies, restow everything.
+              #   Replaces the old 'make update FORCE=1'.
+              #   FORCE=1 bypasses all freshness guards.
+```
+
+```bash
+make ff-to-development   # THE DEVELOPER PUBLISH FLOW:
+                         #   refuses if any files are untracked or unstaged
+                         #   (stage everything first, or gitignore it)
+                         #   describe + commit staged changes in each
+                         #     submodule, then in dots (messages via
+                         #     make describe / opencode)
+                         #   rebase the user branch onto origin/main
+                         #   if the working tree is clean: push
+                         #     submodules, push dots, checkout main,
+                         #     ff-merge the user branch, leave clean
+                         #   if NOT clean: bail — stage the rest and re-run
+                         #   DEPLOY=0 skips the closing stow
 ```
 
 A rebase conflict is the only hand-intervention point: resolve it,
@@ -155,11 +224,12 @@ regardless.
 `make update` moves every submodule to its published tip; a checkout
 with uncommitted changes is left as it is and the flow stops on it —
 commit, push or stash inside the submodule. `make ff-to-development`
-can commit it for you. The sweep commits get their
-messages from the `make describe` prompt (opencode): the staged diff
-decides the wording, a describe failure falls back to the fixed text,
-and `DESCRIBE=0` forces the fallback. `DEPLOY=0` skips the closing
-build+stow of `ff-to-development`.
+operates on exactly what you staged with `git add` — it never
+auto-stages. It refuses if any files are untracked or have unstaged
+modifications (stage everything or gitignore it first). The commit
+messages are written by `make describe` (opencode): the staged diff
+decides the wording; a describe failure falls back to fixed text, and
+`DESCRIBE=0` forces the fallback. `DEPLOY=0` skips the closing stow.
 
 ### The verbs
 
@@ -168,9 +238,14 @@ build+stow of `ff-to-development`.
 | `bootstrap`      | submodule checkouts tracking their upstream branches (`branch = main` in .gitmodules), the on-deploy binary when missing, `stow depends`, the bun-trust steps |
 | `on-deploy`      | sync the on-deploy sources, rebuild the binary when stale, deploy it via stow (see above) |
 | `toolchain`      | `on-deploy toolchain --bun` — the language toolchains the per-package Makefiles build with (`YES=1` runs non-interactively; `on-deploy toolchain --check` fails fast, installing nothing) |
-| `install` / `wm` / `all` | configure, conflict-safe restow (`preserve --only $(stow.depends)`), the per-package rules, and `stow -R` of the `stow.depends` stack |
-| `update`         | fetch, rebase the user branch onto `origin/main` (or fast-forward main), every submodule at the latest published commit of its branch, then build + install — nothing is pinned |
-| `ff-to-development` | the bleeding edge: commit the local changes (dots + submodules; each sweep message written by the `make describe` prompt, fixed text on failure or `DESCRIBE=0`), rebase onto `origin/main` and each submodule's branch tip and saves the moved submodule references inside the sweep commit, build + stow — never pushes (`DEPLOY=0` skips the build) |
+| `stow` / `all` / `wm` | **OFFLINE** — stow from disk (no build, no sync): relinks the `stow.depends` packages from whatever is currently on disk |
+| `install`        | **OFFLINE** — configure + wm.depends binary walk + preserve + per-package install rules (no sync) |
+| `build`          | **OFFLINE** — compile every `stow.depends` adapter package from the local checkouts |
+| `restow`         | **SYNCING** — pull + build + restow: syncs the repo and submodules, rebuilds, then restows |
+| `reinstall`      | **SYNCING** — pull + on-deploy rebuild + full install flow |
+| `update`         | **SYNC-ONLY** — fetch, rebase/ff the user branch onto `origin/main`, move every configured submodule to its branch tip — no build, no deploy |
+| `rebuild`        | **FULL PIPELINE** — update + build + install + stow: the single command that syncs everything to latest, compiles from source, and redeploys (`FORCE=1` bypasses all freshness guards) |
+| `ff-to-development` | the developer publish flow: commit staged changes (describe + commit in submodules then dots), rebase onto `origin/main`, push + merge to main if clean, bail if not (`DEPLOY=0` skips the stow) |
 | `services-*`     | `services.depends` unit control via `on-deploy services` (`check`/`start`/`stop`/`restart`; non-interactive runs require `YES=1`) |
 | `status`         | the `check` + `services status` + credentials reminder                                       |
 

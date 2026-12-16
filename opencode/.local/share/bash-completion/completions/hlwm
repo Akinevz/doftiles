@@ -1,0 +1,8 @@
+# hlwm bash completion — delegates to the enrolled surface (hlwm complete).
+_hlwm_completions() {
+    local cur candidates
+    cur="$2"
+    candidates="$(hlwm complete "$cur" 2>/dev/null | tr "\n" " ")"
+    COMPREPLY=( $(compgen -W "$candidates" -- "$cur") )
+}
+complete -F _hlwm_completions hlwm

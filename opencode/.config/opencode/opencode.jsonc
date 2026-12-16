@@ -8,11 +8,11 @@
     }
   },
   "plugins": [
-    "./opencode-screencast",
+    "../../dots/opencode/.local/share/depends/opencode-screencast",
     "./structured-spec",
-    "./opencode-hlwm-orchestrator",
+    "../../dots/opencode/.local/share/opencode-hlwm-orchestrator/plugin",
     {
-      "package": "./opencode-engage",
+      "package": "../../dots/opencode/.local/share/opencode-engage",
       "options": {
         "schedule": {
           "enabled": false

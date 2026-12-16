@@ -118,10 +118,21 @@ keyreg $Mod-period      spawn dunstctl action
 # mod-comma: dismiss ONE (the current notification)
 keyreg $Mod-comma       spawn dunstctl close
 
-# mod-n: re-show one from history (the pop)
-keyreg $Mod-n           spawn dunstctl history-pop
+# mod-i: re-show one from history (the pop) — the "peek last
+# notification" (2026-12 remap off mod-n, which now drives the hlwmi
+# operator gate; see the opencode-hlwmi docs/DAEMON.md keybind table)
+keyreg $Mod-i           spawn dunstctl history-pop
 # mod-m: dismiss ALL
 keyreg $Mod-m           spawn dunstctl close-all
+
+# hlwmi operator gate (v0.2.1 — the suspension daemon):
+# mod-n: give the operator the live WM back one refcount step (agents
+# stay frozen)
+keyreg $Mod-n           spawn ~/.local/bin/hlwm focus
+# mod-o: the big red switch — review when suspended, suspend when not
+keyreg $Mod-o           spawn sh -c '~/.local/bin/hlwm status --quiet 2>/dev/null | grep -q "locked: yes" && exec ~/.local/bin/hlwm review || exec ~/.local/bin/hlwm suspend'
+# mod-u: unsuspend — the daemon lifts, sessions are told to proceed
+keyreg $Mod-u           spawn ~/.local/bin/hlwm unsuspend
 
 keyreg $Mod-semicolon 	spawn ~/.local/bin/herbctl remove --unused
 

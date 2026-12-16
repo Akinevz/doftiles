@@ -37,4 +37,4 @@
 	branch = main
 [submodule "opencode/.local/share/hlwmi"]
 	path = opencode/.local/share/hlwmi
-	url = /home/kine/development/personal/opencode-hlwmi
+	url = https://github.com/akinevz2/opencode-hlwmi.git

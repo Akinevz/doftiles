@@ -75,12 +75,16 @@ compile:
 	fi
 
 link:
+	@mkdir -p "$(LINK)"
 	@if [ -L "$(ARTIFACT)" ]; then \
 		echo "herbstutil: artifact symlink ok → $$(readlink "$(ARTIFACT)")"; \
 	elif [ -f "$(ARTIFACT)" ]; then \
-		echo "herbstutil: artifact is a REAL FILE — the committed symlink convention expects a link; replace it" >&2; exit 1; \
+		echo "herbstutil: artifact is a REAL FILE — replacing with symlink"; \
+		rm -f "$(ARTIFACT)"; \
+		ln -s ../share/herbstutil/dist/herbstutil "$(ARTIFACT)"; \
 	else \
-		echo "herbstutil: MISSING artifact symlink $(ARTIFACT) — restore the committed link" >&2; exit 1; \
+		ln -s ../share/herbstutil/dist/herbstutil "$(ARTIFACT)"; \
+		echo "herbstutil: artifact symlink created → $$(readlink "$(ARTIFACT)")"; \
 	fi
 
 # purge-bun-global — the shadow's off switch: the bun GLOBAL herbstutil

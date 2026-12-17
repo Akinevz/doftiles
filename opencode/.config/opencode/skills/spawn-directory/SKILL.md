@@ -44,6 +44,65 @@ default command is an interactive login shell (`bash -il`) in that
 directory — it stays open until the user exits, then the wrapper's
 park phase ("press any key to close") runs.
 
+## Delegating work to a model in a visible TUI
+
+When a task should be handed to a **different model** running in its
+own visible terminal (not a background subagent), spawn an `opencode
+mini` session inside a `launch_alacritty` window. This gives the user
+a live TUI they can watch, interact with, and close.
+
+### Steps
+
+1. **Resolve the model ID** — call `tools.opencode.models({ query:
+   "..." })` to find the exact `providerID/modelID`. Never guess. Local
+   models use their node provider (e.g. `rarebox/unsloth/Qwen4-35B-A3B-GGUF`),
+   cloud models use theirs (`amazon-bedrock/...`, `opencode-go/...`).
+
+2. **Choose the working directory** — the `-d` flag sets the terminal
+   cwd; `opencode mini` inherits it and scopes file access there.
+
+3. **Construct the command** — the full invocation:
+
+       launch_alacritty --urgent --bind -d <workdir> \
+         "opencode mini --model <provider/model> --agent <agent> -p '<prompt>'"
+
+   - `--urgent --bind` — raises urgent hint + brings focus on attach
+   - `-d <workdir>` — the directory the session works in
+   - `--model` — the resolved model ID
+   - `--agent` — typically `general` for multi-step tasks
+   - `-p '<prompt>'` — the initial task description
+
+4. **Place the window** — `launch_alacritty --bind` floats the window.
+   To tile it into a specific frame:
+
+       herbctl tile <winid>          # tile into the best empty frame
+       # or, if it lands in the wrong frame:
+       herbstclient jumpto <winid>
+       herbstclient shift right      # move to the adjacent frame
+
+   Then jump back to the orchestrator window.
+
+5. **Quote the prompt carefully** — the prompt is single-quoted inside
+   the double-quoted command string. Avoid literal single quotes in the
+   prompt text; spell out contractions.
+
+### Example — delegate a maintenance pass to Qwen4 on ws-rarebox
+
+```bash
+launch_alacritty --urgent --bind -d ~/development/personal/website \
+  "opencode mini --model rarebox/unsloth/Qwen4-35B-A3B-GGUF --agent general -p 'Update the project pages in src/content/projects/*.json...'"
+```
+
+### What NOT to do
+
+- **Do not use the `delegate-executor` subagent** for visible terminal
+  work — subagents run in the background and cannot spawn WM windows.
+- **Do not use `opencode run`** when the user wants a visible session —
+  `run` is headless (prints output and exits). Use `opencode mini` for
+  the interactive TUI.
+- **Do not guess model IDs** — always look them up with
+  `tools.opencode.models`.
+
 ## NEVER write `exec bash -l` in the command string
 
 launch_alacritty wraps the command as `bash -ic "pause-on-exit
@@ -82,7 +141,3 @@ only (the one the user acts on first); earlier windows stay urgent:
   key press ("press any key to close"), then exits.
 - The tool spawns through `herbstclient spawn` (WM-managed, detached);
   nothing lingers after the user closes the shell.
-
-Base directory for this skill: ~/.config/opencode/skills/spawn-directory
-Relative paths in the skill (e.g. scripts/, reference/) are relative to this base
-directory.
